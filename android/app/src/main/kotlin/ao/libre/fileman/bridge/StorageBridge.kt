@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import ao.libre.fileman.storage.MediaStoreInventory
 import ao.libre.fileman.storage.AppStorageStats
+import ao.libre.fileman.storage.SafDocumentTreeInventory
 import ao.libre.fileman.cleanup.MediaStoreTrashAdapter
 import ao.libre.fileman.permissions.StoragePermissions
 
@@ -27,6 +28,10 @@ class StorageBridge private constructor(
     private val trashAdapter: MediaStoreTrashAdapter
     private val appStats: AppStorageStats
     private val permissions: StoragePermissions
+    private val safInventory: SafDocumentTreeInventory
+
+    // Última URI de árvore SAF selecionada pelo utilizador (memória da sessão)
+    private var lastTreeUri: Uri? = null
 
     init {
         channel = MethodChannel(binaryMessenger, "ao.libre.fileman/storage")
@@ -35,6 +40,7 @@ class StorageBridge private constructor(
         trashAdapter = MediaStoreTrashAdapter(activity)
         appStats = AppStorageStats(activity.applicationContext, activity)
         permissions = StoragePermissions(activity, activity.applicationContext)
+        safInventory = SafDocumentTreeInventory(activity, activity.applicationContext)
     }
 
     companion object {
@@ -65,8 +71,6 @@ class StorageBridge private constructor(
                 val uris = call.argument<List<String>>("uris") ?: emptyList()
                 val uriObjects = uris.map { Uri.parse(it) }
                 trashAdapter.trashUris(uriObjects) { trashResults ->
-                    // Resultado assíncrono via intentSender do sistema.
-                    // A confirmação do usuário vem via onActivityResult.
                     LogBridge.d("trashUris submitted: ${trashResults.size} URI(s)")
                 }
                 result.success(null)
@@ -96,11 +100,45 @@ class StorageBridge private constructor(
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())
             }
+            // --- SAF ---
+            "safOpenTreePicker" -> {
+                safInventory.openDocumentTreePicker()
+                result.success(null)
+            }
+            "safListTree" -> {
+                val treeUriString = call.argument<String>("treeUri") ?: null
+                val limit = call.argument<Int>("limit") ?: 200
+                val treeUri = if (treeUriString != null) Uri.parse(treeUriString) else lastTreeUri
+                if (treeUri == null) {
+                    result.error("NO_TREE_URI", "Nenhuma árvore SAF selecionada", null)
+                    return@onMethodCall
+                }
+                lastTreeUri = treeUri
+                val items = safInventory.listTreeDocuments(treeUri, limit)
+                result.success(items.map { safItemToMap(it) })
+            }
+            "safSupportsDelete" -> {
+                val documentUriString = call.argument<String>("documentUri") ?: ""
+                val documentUri = Uri.parse(documentUriString)
+                val treeUriString = call.argument<String>("treeUri") ?: null
+                val treeUri = if (treeUriString != null) Uri.parse(treeUriString) else lastTreeUri
+                if (treeUri == null) {
+                    result.error("NO_TREE_URI", "Nenhuma árvore SAF selecionada", null)
+                    return@onMethodCall
+                }
+                val supports = safInventory.supportsDelete(treeUri, documentUri)
+                result.success(mapOf("supportsDelete" to supports))
+            }
+            "safDeleteDocument" -> {
+                val documentUriString = call.argument<String>("documentUri") ?: ""
+                val success = safInventory.deleteDocument(Uri.parse(documentUriString))
+                result.success(mapOf("success" to success))
+            }
             else -> result.notImplemented()
         }
     }
 
-    /** Encaminhar onActivityResult da Activity para tratar trash/delete. */
+    /** Encaminhar onActivityResult da Activity para tratar trash/delete e SAF. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         when (requestCode) {
             MediaStoreTrashAdapter.getTrashRequestCode() -> {
@@ -110,6 +148,13 @@ class StorageBridge private constructor(
             MediaStoreTrashAdapter.getDeleteRequestCode() -> {
                 val success = resultCode == Activity.RESULT_OK
                 LogBridge.d("Delete resultCode=$resultCode success=$success")
+            }
+            SafDocumentTreeInventory.REQUEST_OPEN_TREE -> {
+                val treeUri = safInventory.onTreeResult(resultCode, data)
+                if (treeUri != null) {
+                    lastTreeUri = treeUri
+                    LogBridge.d("SAF tree selected: $treeUri")
+                }
             }
         }
     }
@@ -141,6 +186,18 @@ class StorageBridge private constructor(
             "durationMs" to item.durationMs,
             "mediaKind" to item.mediaKind,
             "sourceKind" to item.sourceKind
+        )
+    }
+
+    private fun safItemToMap(item: SafDocumentTreeInventory.SafItem): Map<String, Any?> {
+        return mapOf(
+            "id" to item.id,
+            "displayName" to item.displayName,
+            "mimeType" to item.mimeType,
+            "sizeBytes" to item.sizeBytes,
+            "modifiedAt" to item.modifiedAt,
+            "uri" to item.uri,
+            "mediaKind" to item.mediaKind
         )
     }
 

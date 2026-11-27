@@ -117,6 +117,62 @@ class StorageService {
       return false;
     }
   }
+
+  // ========== SAF (Storage Access Framework) ==========
+
+  /// Abre o picker do sistema para o utilizador escolher uma pasta (ex.: WhatsApp Media).
+  static Future<void> safOpenTreePicker() async {
+    try {
+      await _channel.invokeMethod('safOpenTreePicker');
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao abrir seletor de pasta', e.code);
+    }
+  }
+
+  /// Lista documentos de uma árvore SAF selecionada.
+  /// [treeUri]: URI da árvore (se null, usa a última selecionada na sessão).
+  static Future<List<Map<String, dynamic>>> safListTree({
+    String? treeUri,
+    int limit = 200,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<List>('safListTree', {
+        'treeUri': treeUri,
+        'limit': limit,
+      });
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao listar pasta SAF', e.code);
+    }
+  }
+
+  /// Verifica se um documento SAF suporta eliminação.
+  static Future<bool> safSupportsDelete({
+    required String documentUri,
+    String? treeUri,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<Map>('safSupportsDelete', {
+        'documentUri': documentUri,
+        'treeUri': treeUri,
+      });
+      return (result?['supportsDelete'] as bool?) ?? false;
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao verificar eliminação SAF', e.code);
+    }
+  }
+
+  /// Elimina um documento via SAF (se suportado pelo provider).
+  static Future<bool> safDeleteDocument(String documentUri) async {
+    try {
+      final result = await _channel.invokeMethod<Map>('safDeleteDocument', {
+        'documentUri': documentUri,
+      });
+      return (result?['success'] as bool?) ?? false;
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao eliminar documento SAF', e.code);
+    }
+  }
 }
 
 class StorageException implements Exception {

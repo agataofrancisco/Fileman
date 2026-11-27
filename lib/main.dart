@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/app.dart';
+import 'app/theme/app_theme.dart';
 
 void main() {
   runApp(const LivreApp());
@@ -21,7 +22,8 @@ class LivreApp extends StatelessWidget {
       supportedLocales: const [Locale('pt', 'AO'), Locale('pt', 'PT'), Locale('en', 'US')],
       locale: const Locale('pt', 'AO'),
       themeMode: ThemeMode.dark,
-      darkTheme: AppTheme.dark,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: const AppShell(),
       debugShowCheckedModeBanner: false,
     );

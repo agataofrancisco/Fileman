@@ -1,4 +1,10 @@
 /// Interface do repositório de inventário de armazenamento.
+library livre.domain.repositories.storage_inventory;
+
+import '../entities/storage_volume.dart';
+import '../entities/storage_source.dart';
+import '../entities/indexed_file.dart';
+
 abstract class StorageInventoryRepository {
   Future<List<StorageVolume>> listVolumes();
   Future<List<StorageSource>> listSources();

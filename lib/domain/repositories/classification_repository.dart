@@ -1,4 +1,8 @@
 /// Interface do repositório de classificação.
+library livre.domain.repositories.classification;
+
+import '../entities/classification.dart';
+
 abstract class ClassificationRepository {
   Future<Classification> classifyFile(String fileId, {bool forceJeV = false});
   Future<Classification?> getClassification(String fileId);

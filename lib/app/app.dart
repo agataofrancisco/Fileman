@@ -3,3 +3,4 @@
 library livre.app;
 
 export 'app.dart';
+export 'theme/app_theme.dart';

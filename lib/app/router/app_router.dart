@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/scanner/poc_screen.dart';
 import '../../features/scanner/scanner_screen.dart';
 import '../../features/onboarding/permissions_screen.dart';
+import '../../features/dashboard/dashboard_screen.dart';
+import '../../features/explorer/explorer_screen.dart';
 
 /// Definição das rotas da aplicação LIVRE.
 ///
@@ -27,6 +29,10 @@ final GoRouter livreRouter = GoRouter(
       builder: (context, state) => const PermissionsScreen(),
     ),
     GoRoute(
+      path: '/dashboard',
+      builder: (context, state) => const DashboardScreen(),
+    ),
+    GoRoute(
       path: '/onboarding',
       builder: (context, state) => const _PlaceholderScreen('Boas-vindas'),
     ),
@@ -40,11 +46,13 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/results',
-      builder: (context, state) => const _PlaceholderScreen('Resultados'),
+      builder: (context, state) => const DashboardScreen(),
     ),
     GoRoute(
       path: '/results/:category',
-      builder: (context, state) => const _PlaceholderScreen('Categoria'),
+      builder: (context, state) => ExplorerScreen(
+        category: state.pathParameters['category'] ?? 'other',
+      ),
     ),
     GoRoute(
       path: '/whatsapp',

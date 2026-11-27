@@ -23,6 +23,7 @@ class IndexedFile {
   final AccessStatus accessStatus;
   final int scanGeneration;
   final String? contentSignature;
+  final String? sourceKind;
 
   const IndexedFile({
     required this.id,
@@ -44,5 +45,6 @@ class IndexedFile {
     this.accessStatus = AccessStatus.accessible,
     required this.scanGeneration,
     this.contentSignature,
+    this.sourceKind,
   });
 }

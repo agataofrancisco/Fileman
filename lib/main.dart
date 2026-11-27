@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/app.dart';
+import 'app/router/app_router.dart';
 import 'app/theme/app_theme.dart';
 
 void main() {
@@ -12,7 +13,7 @@ class LivreApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'LIVRE',
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -24,19 +25,8 @@ class LivreApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: const AppShell(),
+      routerConfig: livreRouter,
       debugShowCheckedModeBanner: false,
-    );
-  }
-}
-
-class AppShell extends StatelessWidget {
-  const AppShell({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: Text('LIVRE — scaffolding inicial. Em construção.')),
     );
   }
 }

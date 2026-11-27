@@ -59,8 +59,10 @@ changes:
   - id: "00-foundation-openspec-architecture"
     status: "done"
   - id: "01-android-storage-feasibility-poc"
-    status: "pending"
+    status: "done"
     gate: "device_validation_required"
+    device_validated: true
+    device: "Android 13 (API 33), serial 112111543J002747"
   - id: "02-permissions-and-index"
     status: "pending"
   - id: "03-dashboard-and-explorer"

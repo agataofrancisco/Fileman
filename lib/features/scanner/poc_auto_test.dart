@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart' show rootBundle; // placeholder, não usado
 import 'storage_service.dart';
 
 /// Executa automaticamente todas as validações da PoC (change 01)

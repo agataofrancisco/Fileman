@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/scanner/poc_screen.dart';
+import '../../features/scanner/scanner_screen.dart';
+import '../../features/onboarding/permissions_screen.dart';
 
 /// Definição das rotas da aplicação LIVRE.
 ///
@@ -11,15 +13,18 @@ import '../../features/scanner/poc_screen.dart';
 /// Vias laterais: WhatsApp, Duplicados, Aplicações e cache,
 /// Classificação inteligente, Definições/Privacidade.
 final GoRouter livreRouter = GoRouter(
-  initialLocation: '/poc',
+  initialLocation: '/permissions',
   routes: [
+    // PoC (temporário, para validação técnica)
     GoRoute(
       path: '/poc',
       builder: (context, state) => const PocScreen(),
     ),
+
+    // Fluxo principal
     GoRoute(
       path: '/',
-      builder: (context, state) => const PocScreen(),
+      builder: (context, state) => const PermissionsScreen(),
     ),
     GoRoute(
       path: '/onboarding',
@@ -27,11 +32,11 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/permissions',
-      builder: (context, state) => const _PlaceholderScreen('Permissões'),
+      builder: (context, state) => const PermissionsScreen(),
     ),
     GoRoute(
       path: '/scan',
-      builder: (context, state) => const _PlaceholderScreen('Análise'),
+      builder: (context, state) => const ScannerScreen(),
     ),
     GoRoute(
       path: '/results',

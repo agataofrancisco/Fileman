@@ -64,7 +64,8 @@ changes:
     device_validated: true
     device: "Android 13 (API 33), serial 112111543J002747"
   - id: "02-permissions-and-index"
-    status: "pending"
+    status: "done"
+    gate: "device_validation_recommended"
   - id: "03-dashboard-and-explorer"
     status: "pending"
   - id: "04-duplicates-and-large-files"

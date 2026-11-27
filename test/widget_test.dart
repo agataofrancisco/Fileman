@@ -2,8 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:livre/main.dart';
 
 void main() {
-  testWidgets('LIVRE app renderiza o shell inicial', (tester) async {
+  testWidgets('LIVRE app renderiza a tela de permissões', (tester) async {
     await tester.pumpWidget(const LivreApp());
-    expect(find.text('LIVRE — scaffolding inicial. Em construção.'), findsOneWidget);
+    // A rota inicial é /permissions, que mostra o ecrã de permissões
+    expect(find.text('Aceder aos seus ficheiros'), findsOneWidget);
   });
 }

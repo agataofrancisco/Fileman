@@ -5,6 +5,8 @@ import '../../features/scanner/scanner_screen.dart';
 import '../../features/onboarding/permissions_screen.dart';
 import '../../features/dashboard/dashboard_screen.dart';
 import '../../features/explorer/explorer_screen.dart';
+import '../../features/duplicates/duplicates_screen.dart';
+import '../../features/large_files/large_files_screen.dart';
 
 /// Definição das rotas da aplicação LIVRE.
 ///
@@ -60,7 +62,15 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/duplicates',
-      builder: (context, state) => const _PlaceholderScreen('Duplicados'),
+      builder: (context, state) => const DuplicatesScreen(),
+    ),
+    GoRoute(
+      path: '/large-files',
+      builder: (context, state) => const LargeFilesScreen(),
+    ),
+    GoRoute(
+      path: '/results/largeFiles',
+      builder: (context, state) => const LargeFilesScreen(),
     ),
     GoRoute(
       path: '/apps',

@@ -1,7 +1,6 @@
 package ao.libre.fileman.storage
 
 import android.app.Activity
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -16,6 +15,9 @@ import java.util.ArrayList
  * O utilizador seleciona explicitamente a pasta (ex.: WhatsApp Media) através do
  * picker do sistema. A app recebe uma URI persistente e pode listar conteúdos
  * sem precisar de MANAGE_EXTERNAL_STORAGE nem aceder a /Android/data diretamente.
+ *
+ * A listagem é hierárquica: o Flutter pode entrar em subpastas usando a URI do
+ * documento de cada pasta (parentDocumentUri).
  *
  * Não presumimos que o picker autorize raízes ou /Android/data; apenas a pasta
  * que o utilizador escolher.
@@ -32,10 +34,15 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
     /**
      * Abre o picker do sistema para o utilizador escolher uma pasta de documentos.
      * A Activity host deve tratar onActivityResult com REQUEST_OPEN_TREE.
+     *
+     * @param initialUri sugestão de pasta inicial (API 26+). O picker pode ignorar.
      */
-    fun openDocumentTreePicker() {
+    fun openDocumentTreePicker(initialUri: Uri? = null) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addCategory(Intent.CATEGORY_DEFAULT)
+            if (initialUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
+            }
         }
         activity.startActivityForResult(intent, REQUEST_OPEN_TREE)
     }
@@ -48,12 +55,17 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
         if (resultCode == Activity.RESULT_OK && data != null) {
             val treeUri = data.data
             if (treeUri != null) {
-                // Persistir a permissão de URI para sessões futuras
-                context.contentResolver.takePersistableUriPermission(
-                    treeUri,
+                val takeFlags = data.flags and (
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+                    )
+                if (takeFlags != 0) {
+                    try {
+                        context.contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Não foi possível persistir permissão SAF: ${e.message}")
+                    }
+                }
                 Log.i(TAG, "Árvore SAF selecionada: $treeUri")
                 return treeUri
             }
@@ -61,18 +73,35 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
         return null
     }
 
-    /**
-     * Lista itens de uma árvore de documentos SAF.
-     * Retorna lista simples com nome, URI e tamanho (quando disponível).
-     */
+    /** Lista os filhos diretos da raiz da árvore. */
     fun listTreeDocuments(treeUri: Uri, limit: Int = 200): List<SafItem> {
+        return listChildren(treeUri, null, limit)
+    }
+
+    /**
+     * Lista os filhos diretos de um documento (pasta) dentro da árvore.
+     *
+     * @param parentDocumentUri URI do documento da pasta; null para a raiz da árvore.
+     */
+    fun listChildren(
+        treeUri: Uri,
+        parentDocumentUri: Uri? = null,
+        limit: Int = 200
+    ): List<SafItem> {
         val resolver = context.contentResolver
         val items = ArrayList<SafItem>()
 
-        // Documento raiz da árvore
-        val rootDocId = DocumentsContract.getDocumentId(treeUri)
+        val parentDocId = try {
+            if (parentDocumentUri != null) {
+                DocumentsContract.getDocumentId(parentDocumentUri)
+            } else {
+                DocumentsContract.getDocumentId(treeUri)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "DocumentId inválido para $parentDocumentUri", e)
+            return items
+        }
 
-        // Projeção mínima de colunas
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -81,8 +110,7 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
             DocumentsContract.Document.COLUMN_LAST_MODIFIED
         )
 
-        // Listar filhos da raiz da árvore
-        val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+        val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
 
         var cursor: android.database.Cursor? = null
         try {
@@ -103,30 +131,34 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
                 var count = 0
                 while (cursor.moveToNext() && count < limit) {
                     val docId = if (idIdx >= 0) cursor.getString(idIdx) else ""
-                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                     val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
-                    val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else null
-                    val modified = if (modIdx >= 0) cursor.getLong(modIdx) else null
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else null
+                    val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else null
 
-                    // Construir URI do documento dentro da árvore
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR
 
                     var kind = "document"
                     when {
+                        isDirectory -> kind = "folder"
                         mime?.startsWith("image/") == true -> kind = "image"
                         mime?.startsWith("video/") == true -> kind = "video"
                         mime?.startsWith("audio/") == true -> kind = "audio"
                     }
 
-                    items.add(SafItem(
-                        id = docId,
-                        displayName = name,
-                        mimeType = mime,
-                        sizeBytes = size,
-                        modifiedAt = modified,
-                        uri = docUri.toString(),
-                        mediaKind = kind
-                    ))
+                    items.add(
+                        SafItem(
+                            id = docId,
+                            displayName = name,
+                            mimeType = mime,
+                            sizeBytes = size,
+                            modifiedAt = modified,
+                            uri = docUri.toString(),
+                            mediaKind = kind,
+                            isDirectory = isDirectory
+                        )
+                    )
                     count++
                 }
             }
@@ -143,20 +175,28 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
      * Verifica se o provider da árvore suporta eliminação.
      */
     fun supportsDelete(treeUri: Uri, documentUri: Uri): Boolean {
-        return context.contentResolver
-            ?.query(
+        return try {
+            context.contentResolver.query(
                 documentUri,
                 arrayOf(DocumentsContract.Document.COLUMN_FLAGS),
                 null, null, null
             )?.use { cursor ->
-                if (cursor != null && cursor.moveToFirst()) {
+                if (cursor.moveToFirst()) {
                     val flagsIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
                     if (flagsIdx >= 0) {
                         val flags = cursor.getInt(flagsIdx)
                         (flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0
-                    } else false
-                } else false
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             } ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao verificar suporte de eliminação: ${e.message}")
+            false
+        }
     }
 
     /** Excluir um documento via SAF (se suportado). */
@@ -177,6 +217,7 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
         val sizeBytes: Long?,
         val modifiedAt: Long?,
         val uri: String,
-        val mediaKind: String
+        val mediaKind: String,
+        val isDirectory: Boolean = false
     )
 }

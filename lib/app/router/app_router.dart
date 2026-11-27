@@ -7,6 +7,7 @@ import '../../features/dashboard/dashboard_screen.dart';
 import '../../features/explorer/explorer_screen.dart';
 import '../../features/duplicates/duplicates_screen.dart';
 import '../../features/large_files/large_files_screen.dart';
+import '../../features/whatsapp/whatsapp_screen.dart';
 
 /// Definição das rotas da aplicação LIVRE.
 ///
@@ -51,6 +52,10 @@ final GoRouter livreRouter = GoRouter(
       builder: (context, state) => const DashboardScreen(),
     ),
     GoRoute(
+      path: '/results/largeFiles',
+      builder: (context, state) => const LargeFilesScreen(),
+    ),
+    GoRoute(
       path: '/results/:category',
       builder: (context, state) => ExplorerScreen(
         category: state.pathParameters['category'] ?? 'other',
@@ -58,7 +63,7 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/whatsapp',
-      builder: (context, state) => const _PlaceholderScreen('WhatsApp'),
+      builder: (context, state) => const WhatsappScreen(),
     ),
     GoRoute(
       path: '/duplicates',
@@ -66,10 +71,6 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/large-files',
-      builder: (context, state) => const LargeFilesScreen(),
-    ),
-    GoRoute(
-      path: '/results/largeFiles',
       builder: (context, state) => const LargeFilesScreen(),
     ),
     GoRoute(

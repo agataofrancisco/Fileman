@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:livre/features/scanner/storage_service.dart';
-import 'package:livre/features/scanner/scanner_screen.dart';
 
 /// Ecrã de permissões just-in-time (JIT).
 ///
@@ -41,8 +41,15 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   Future<void> _requestPermissions() async {
     setState(() => _requesting = true);
     try {
-      await StorageService.requestMediaPermissions();
-      await _loadPermissions();
+      final result = await StorageService.requestMediaPermissionsAndWait();
+      final state = result['state'];
+      if (state is Map) {
+        setState(() => _permissions = state.map(
+              (key, value) => MapEntry(key.toString(), value),
+            ));
+      } else {
+        await _loadPermissions();
+      }
     } finally {
       setState(() => _requesting = false);
     }
@@ -120,6 +127,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
               _PermissionRow(
                 label: 'Imagens',
                 granted: _permissions!['granted'] == true,
+                limited: _permissions!['limited'] == true,
                 denied: _permissions!['denied'] == true,
                 apiLevel: _permissions!['apiLevel'],
               ),
@@ -130,24 +138,28 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
               ),
               const SizedBox(height: 20),
 
-              if (_permissions!['granted'] == true)
+              if (_permissions!['granted'] == true ||
+                  _permissions!['limited'] == true)
                 Column(
                   children: [
-                    const Text(
-                      'Permissões concedidas. Pode continuar para analisar o armazenamento.',
-                      style: TextStyle(color: Color(0xFF22C55E)),
+                    Text(
+                      _permissions!['limited'] == true
+                          ? 'Acesso parcial: a LIVRE só vê os itens que '
+                              'autorizou no sistema.'
+                          : 'Permissões concedidas. Pode continuar para '
+                              'analisar o armazenamento.',
+                      style: TextStyle(
+                        color: _permissions!['limited'] == true
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF22C55E),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         onPressed: () {
-                          Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const ScannerScreen(),
-                            ),
-                          );
+                          context.go('/scan');
                         },
                         icon: const Icon(Icons.storage),
                         label: const Text('Analisar armazenamento'),
@@ -176,13 +188,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: () {
-                        // Continuar em modo limitado sem permissões de mídia
-                        Navigator.pushReplacement(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const ScannerScreen(),
-                          ),
-                        );
+                        // Continuar sem permissões de mídia; o dashboard
+                        // mostra o estado vazio e oferece SAF/definições.
+                        context.go('/dashboard');
                       },
                       child: const Text('Continuar em modo limitado'),
                     ),
@@ -199,15 +207,31 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 class _PermissionRow extends StatelessWidget {
   final String label;
   final bool granted;
+  final bool limited;
   final bool denied;
   final int apiLevel;
 
   const _PermissionRow({
     required this.label,
     required this.granted,
+    required this.limited,
     required this.denied,
     required this.apiLevel,
   });
+
+  Color get _color {
+    if (granted) return Colors.green;
+    if (limited) return Colors.amber;
+    if (denied) return Colors.red;
+    return Colors.amber;
+  }
+
+  String get _status {
+    if (granted) return 'Concedido';
+    if (limited) return 'Parcial';
+    if (denied) return 'Negado';
+    return 'Pendente';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +241,7 @@ class _PermissionRow extends StatelessWidget {
           width: 12,
           height: 12,
           decoration: BoxDecoration(
-            color: granted ? Colors.green : (denied ? Colors.red : Colors.amber),
+            color: _color,
             shape: BoxShape.circle,
           ),
         ),
@@ -229,9 +253,9 @@ class _PermissionRow extends StatelessWidget {
           ),
         ),
         Text(
-          granted ? 'Concedido' : (denied ? 'Negado' : 'Pendente'),
+          _status,
           style: TextStyle(
-            color: granted ? Colors.green : (denied ? Colors.red : Colors.amber),
+            color: _color,
             fontSize: 12,
             fontWeight: FontWeight.bold,
           ),

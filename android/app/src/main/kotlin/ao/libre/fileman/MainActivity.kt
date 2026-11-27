@@ -23,7 +23,21 @@ class MainActivity : FlutterActivity() {
 
     /** Encaminhar onActivityResult para o bridge (trash/delete confirmations). */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        storageBridge.onActivityResult(requestCode, resultCode, data)
+        if (::storageBridge.isInitialized) {
+            storageBridge.onActivityResult(requestCode, resultCode, data)
+        }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /** Encaminhar resultado de permissões para o bridge. */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (::storageBridge.isInitialized) {
+            storageBridge.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

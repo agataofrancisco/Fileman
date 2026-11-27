@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/storage_source.dart';
@@ -77,12 +76,6 @@ class DashboardService {
     if (sources.isEmpty) return 0.0;
     final granted = sources.where((s) => s.permissionState == PermissionState.granted).length;
     return granted / sources.length;
-  }
-
-  /// Contagem de duplicados exatos (place holder até change 04).
-  Future<int> getDuplicateCount() async {
-    // Em produção, consultar tabela de grupos de duplicados
-    return 0;
   }
 
   FileCategory _categorizeFile(IndexedFile file) {

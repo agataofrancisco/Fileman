@@ -190,7 +190,7 @@ class _PocScreenState extends State<PocScreen> {
   String _formatData(dynamic data) {
     if (data == null) return 'não disponível';
     if (data is Map) {
-      final entries = (data as Map).entries.map((e) => '${e.key}=${e.value}').join(', ');
+      final entries = data.entries.map((e) => '${e.key}=${e.value}').join(', ');
       return '{ $entries }';
     }
     return data.toString();

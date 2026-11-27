@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/storage_usage.dart';
+import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Ecrã do Explorer — lista de ficheiros por categoria com filtros.
 ///
@@ -18,12 +19,12 @@ class ExplorerScreen extends StatefulWidget {
 
 class _ExplorerScreenState extends State<ExplorerScreen> {
   final StorageInventoryRepositoryImpl repository =
-      StorageInventoryRepositoryImpl();
+      StorageInventoryRepositoryImpl.shared;
 
   List<IndexedFile> _files = [];
   bool _loading = true;
   String? _error;
-  int _limit = 100;
+  final int _limit = 100;
   int _offset = 0;
   bool _hasMore = true;
 
@@ -178,18 +179,12 @@ class _ExplorerScreenState extends State<ExplorerScreen> {
   Widget _buildFileTile(IndexedFile file) {
     final cat = _categorizeFile(file);
     return ListTile(
-      leading: file.width != null && file.height != null && file.width! > 0
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                file.contentUri,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Icon(_getIcon(cat), color: _getColor(cat)),
-              ),
-            )
-          : Icon(_getIcon(cat), color: _getColor(cat), size: 28),
+      leading: MediaThumbnail(
+        uri: file.contentUri,
+        size: 48,
+        fallbackIcon: _getIcon(cat),
+        fallbackColor: _getColor(cat),
+      ),
       title: Text(file.displayName ?? 'sem nome',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
       subtitle: Column(
@@ -205,11 +200,9 @@ class _ExplorerScreenState extends State<ExplorerScreen> {
           ),
         ],
       ),
-      trailing: Checkbox(
-        value: false,
-        onChanged: (_) {},
-        activeColor: const Color(0xFF8B5CF6),
-      ),
+      trailing: file.protected
+          ? const Icon(Icons.lock_outline, color: Color(0xFFF59E0B), size: 18)
+          : null,
       onTap: () {
         showDialog(
           context: context,

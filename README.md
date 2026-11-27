@@ -14,7 +14,13 @@ UI e documentação em português de Angola (pt-AO). Identificadores técnicos e
 - ML Kit Text Recognition (OCR local)
 
 ## Estado
-Primeira passagem (SPEC-FIRST): estrutura documental, OpenSpec e scaffolding criados. Implementação ainda não iniciada. Ver `docs/` e `openspec/`.
+Implementação incremental em curso. Concluídos: change 00 (fundação/OpenSpec),
+01 (PoC Android validada em dispositivo), 02 (permissões + índice), 03
+(dashboard + explorer), 04 (duplicados + ficheiros grandes) e 05 (gestor de
+média do WhatsApp, com validação física pendente). Ver `docs/` e `openspec/`.
+
+> Validação física do change 05 marcada `PENDING_DEVICE_VALIDATION` enquanto o
+> dispositivo de teste estiver desconectado.
 
 ## Licença
 Privado — uso interno.

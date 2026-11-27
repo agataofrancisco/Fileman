@@ -8,6 +8,13 @@ import 'package:livre/domain/repositories/storage_inventory_repository.dart';
 /// Substituir por implementação Drift/SQLite persistente quando o
 //  build_runner gerar o código da base de dados (change 02 concluído).
 class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
+  /// Instância partilhada pela app durante a sessão.
+  ///
+  /// O scanner, dashboard, duplicados, WhatsApp e explorer têm de ver os
+  /// mesmos dados. A persistência definitiva (Drift/SQLite) virá depois.
+  static final StorageInventoryRepositoryImpl shared =
+      StorageInventoryRepositoryImpl();
+
   final Map<String, StorageVolume> _volumes = {};
   final Map<String, StorageSource> _sources = {};
   final Map<String, IndexedFile> _files = {};
@@ -69,21 +76,29 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
 
   Future<void> setVolumes(List<StorageVolume> volumes) async {
     _volumes.clear();
-    for (final v in volumes) _volumes[v.id] = v;
+    for (final v in volumes) {
+      _volumes[v.id] = v;
+    }
   }
 
   Future<void> setSources(List<StorageSource> sources) async {
     _sources.clear();
-    for (final s in sources) _sources[s.id] = s;
+    for (final s in sources) {
+      _sources[s.id] = s;
+    }
   }
 
   Future<void> setFiles(List<IndexedFile> files) async {
     _files.clear();
-    for (final f in files) _files[f.id] = f;
+    for (final f in files) {
+      _files[f.id] = f;
+    }
   }
 
   Future<void> addFiles(List<IndexedFile> files) async {
-    for (final f in files) _files[f.id] = f;
+    for (final f in files) {
+      _files[f.id] = f;
+    }
   }
 
   Future<void> clearFiles() async {

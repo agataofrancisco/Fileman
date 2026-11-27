@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:livre/features/duplicates/duplicate_detector_service.dart';
+import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/duplicate_group.dart';
+import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Ecrã de duplicados — grupos visuais de ficheiros idênticos.
 ///
@@ -17,7 +20,7 @@ class DuplicatesScreen extends StatefulWidget {
 
 class _DuplicatesScreenState extends State<DuplicatesScreen> {
   final DuplicateDetectorService _detector = DuplicateDetectorService(
-    StorageInventoryRepositoryImpl(),
+    StorageInventoryRepositoryImpl.shared,
   );
 
   bool _loading = true;
@@ -26,11 +29,37 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
   String? _error;
   final Set<String> _selectedForDeletion = {}; // IDs selecionados para eliminar
   final Map<String, IndexedFile> _fileCache = {};
+  StreamSubscription<Map<String, dynamic>>? _trashSub;
 
   @override
   void initState() {
     super.initState();
+    _trashSub = StorageService.trashResults.listen((event) {
+      if (!mounted) return;
+      final success = event['success'] == true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Pedido concluído. A lista será atualizada.'
+                : 'Operação cancelada. Nada foi eliminado.',
+          ),
+          backgroundColor:
+              success ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
+        ),
+      );
+      if (success) {
+        setState(_selectedForDeletion.clear);
+        _redetect();
+      }
+    });
     _loadDuplicates();
+  }
+
+  @override
+  void dispose() {
+    _trashSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadDuplicates() async {
@@ -90,12 +119,13 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
     });
   }
 
-  void _toggleAllInGroup(DuplicateGroup group, bool select) {
+  void _toggleAllInGroup(DuplicateGroup group, IndexedFile keepFile, bool select) {
+    final targets = group.fileIds.where((id) => id != keepFile.id);
     setState(() {
       if (select) {
-        _selectedForDeletion.addAll(group.fileIds);
+        _selectedForDeletion.addAll(targets);
       } else {
-        _selectedForDeletion.removeWhere((id) => group.fileIds.contains(id));
+        _selectedForDeletion.removeAll(targets);
       }
     });
   }
@@ -120,22 +150,9 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
   /// Verifica se a seleção deixa pelo menos um exemplar por grupo.
   bool _isSelectionValid(List<DuplicateGroup> groups) {
     for (final group in groups) {
-      final keepFile = _detector.suggestKeep(
-        group.fileIds
-            .map((id) => _fileCache[id])
-            .where((f) => f != null)
-            .cast<IndexedFile>()
-            .toList(),
-      );
-      final remainingInGroup = group.fileIds.where(
-        (id) => id != keepFile.id && !_selectedForDeletion.contains(id),
-      );
-      if (remainingInGroup.isEmpty && group.fileIds.length > 1) {
-        // Selecionou todos menos o keep, mas se keep também está selecionado...
-        if (_selectedForDeletion.contains(keepFile.id)) {
-          return false; // não pode eliminar todos
-        }
-      }
+      final remaining =
+          group.fileIds.where((id) => !_selectedForDeletion.contains(id));
+      if (remaining.isEmpty) return false;
     }
     return true;
   }
@@ -237,7 +254,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text('${_selectedCount} ficheiros selecionados',
+                  child: Text('$_selectedCount ficheiros selecionados',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(width: 12),
@@ -328,7 +345,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
             ),
             trailing: Checkbox(
               value: _areAllGroupFilesSelected(group, keepFile),
-              onChanged: (v) => _toggleAllInGroup(group, v ?? false),
+              onChanged: (v) => _toggleAllInGroup(group, keepFile, v ?? false),
               activeColor: const Color(0xFF8B5CF6),
             ),
           ),
@@ -338,7 +355,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
             final isKeep = f.id == keepFile.id;
             final isSelected = _selectedForDeletion.contains(f.id);
             return _buildFileRow(f, isKeep: isKeep, isSelected: isSelected, group: group);
-          }).toList(),
+          }),
         ],
       ),
     );
@@ -348,15 +365,12 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
     return ListTile(
       leading: Stack(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.network(
-              file.contentUri,
-              width: 40,
-              height: 40,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Icon(Icons.insert_drive_file, size: 24, color: Colors.grey),
-            ),
+          MediaThumbnail(
+            uri: file.contentUri,
+            size: 40,
+            fallbackIcon: Icons.insert_drive_file,
+            fallbackColor: Colors.grey,
+            borderRadius: 6,
           ),
           if (isKeep)
             Positioned(
@@ -410,8 +424,9 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
         title: const Text('Confirmar eliminação',
             style: TextStyle(color: Colors.white)),
         content: Text(
-          'Vai eliminar ${_selectedCount} ficheiro(s) (${_formatBytes(_selectedBytes)}). '
-          'Esta ação é irreversível. Pelo menos um exemplar por grupo será mantido.',
+          'Vai pedir ao sistema para mover $_selectedCount ficheiro(s) '
+          '(${_formatBytes(_selectedBytes)}) para o lixo. '
+          'Pode restaurar no sistema. Pelo menos um exemplar por grupo será mantido.',
           style: const TextStyle(color: Color(0xFF94A3B8)),
         ),
         actions: [
@@ -422,7 +437,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(context, true),
             icon: const Icon(Icons.delete_outline),
-            label: const Text('Eliminar'),
+            label: const Text('Mover para o lixo'),
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
           ),
         ],
@@ -430,12 +445,33 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
     );
 
     if (confirmed == true) {
-      // Navegar para o ecrã de revisão/limpeza com os selecionados
-      if (mounted) {
+      final uris = _selectedForDeletion
+          .map((id) => _fileCache[id]?.contentUri)
+          .whereType<String>()
+          .toList();
+      if (uris.isEmpty) return;
+
+      try {
+        final result = await StorageService.trashUris(uris);
+        final launched = result['launched'] == true;
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Eliminação de duplicados será processada no fluxo de revisão.'),
-            backgroundColor: Color(0xFFF59E0B),
+          SnackBar(
+            content: Text(
+              launched
+                  ? 'Confirme no diálogo do sistema. Nada é eliminado sem a sua confirmação.'
+                  : 'O sistema não abriu o diálogo de lixo (requer Android 11+).',
+            ),
+            backgroundColor:
+                launched ? const Color(0xFF8B5CF6) : const Color(0xFFF59E0B),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Falha ao pedir eliminação: $e'),
+            backgroundColor: const Color(0xFFEF4444),
           ),
         );
       }

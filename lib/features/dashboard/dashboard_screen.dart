@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:livre/features/dashboard/dashboard_service.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/storage_usage.dart' show FileCategory, StorageUsage, VolumeSummary;
-import 'package:livre/app/l10n/pt_ao.dart';
 
 /// Ecrã do Dashboard — panorama fiel do armazenamento acessível.
 ///
@@ -17,14 +17,13 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final DashboardService _dashboard = DashboardService(
-    StorageInventoryRepositoryImpl(),
+    StorageInventoryRepositoryImpl.shared,
   );
 
   List<VolumeSummary> _volumes = [];
   List<StorageUsage> _usage = [];
   int _indexedCount = 0;
   double _coveragePercent = 0.0;
-  int _duplicateCount = 0;
   bool _loading = true;
   String? _error;
 
@@ -41,14 +40,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _dashboard.getUsageByCategory(),
         _dashboard.getIndexedCount(),
         _dashboard.getCoveragePercent(),
-        _dashboard.getDuplicateCount(),
       ]);
       setState(() {
         _volumes = futures[0] as List<VolumeSummary>;
         _usage = futures[1] as List<StorageUsage>;
         _indexedCount = futures[2] as int;
         _coveragePercent = futures[3] as double;
-        _duplicateCount = futures[4] as int;
         _loading = false;
       });
     } catch (e) {
@@ -99,6 +96,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       const SizedBox(height: 20),
 
+                      // Estado vazio: ainda não há análise
+                      if (_indexedCount == 0) ...[
+                        _buildEmptyAnalysisCard(),
+                        const SizedBox(height: 20),
+                      ],
+
                       // Volumes
                       if (_volumes.isNotEmpty) ...[
                         _buildVolumesSection(),
@@ -145,6 +148,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
             label: const Text('Tentar novamente'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyAnalysisCard() {
+    return Card(
+      color: const Color(0xFF1E1B2E),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.play_circle_outline, color: Color(0xFF8B5CF6)),
+                SizedBox(width: 10),
+                Text(
+                  'Ainda não há análise',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Execute a análise para ver os ficheiros a que a LIVRE tem acesso. '
+              'Os resultados são parciais e refletem apenas as permissões concedidas.',
+              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => context.push('/scan'),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Analisar agora'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -226,7 +268,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 _buildSummaryItem('Ficheiros indexados', '$_indexedCount', Icons.insert_drive_file),
                 _buildSummaryItem('Total de bytes', _formatBytes(_totalBytes), Icons.storage),
-                _buildSummaryItem('Duplicados exatos', '$_duplicateCount', Icons.copy),
+                _buildSummaryItem(
+                  'Categorias',
+                  '${_usage.where((u) => u.fileCount > 0).length}',
+                  Icons.category,
+                ),
               ],
             ),
           ],
@@ -304,7 +350,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       trailing: Text('${(u.percentOfTotal * 100).toStringAsFixed(1)}%',
           style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF8B5CF6))),
       onTap: () {
-        Navigator.pushNamed(context, '/results/${u.category}');
+        context.push('/results/${u.category}');
       },
     );
   }
@@ -324,22 +370,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
           physics: const NeverScrollableScrollPhysics(),
           children: [
             _buildActionCard('Analisar agora', Icons.play_arrow, () {
-              Navigator.pushNamed(context, '/scan');
+              context.push('/scan');
             }),
             _buildActionCard('WhatsApp', Icons.chat, () {
-              Navigator.pushNamed(context, '/whatsapp');
+              context.push('/whatsapp');
             }),
             _buildActionCard('Duplicados', Icons.copy, () {
-              Navigator.pushNamed(context, '/duplicates');
+              context.push('/duplicates');
             }),
             _buildActionCard('Ficheiros grandes', Icons.compare_arrows, () {
-              Navigator.pushNamed(context, '/results/largeFiles');
+              context.push('/large-files');
             }),
             _buildActionCard('Aplicações e cache', Icons.apps, () {
-              Navigator.pushNamed(context, '/apps');
+              context.push('/apps');
             }),
             _buildActionCard('Classificação', Icons.smart_toy, () {
-              Navigator.pushNamed(context, '/classification');
+              context.push('/classification');
             }),
           ],
         ),

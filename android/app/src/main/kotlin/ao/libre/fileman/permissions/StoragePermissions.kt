@@ -21,6 +21,13 @@ class StoragePermissions(private val activity: Activity, private val context: Co
         android.Manifest.permission.READ_MEDIA_AUDIO
     )
 
+    private val PERMISSIONS_API34 = arrayOf(
+        android.Manifest.permission.READ_MEDIA_IMAGES,
+        android.Manifest.permission.READ_MEDIA_VIDEO,
+        android.Manifest.permission.READ_MEDIA_AUDIO,
+        android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    )
+
     private val PERMISSIONS_LEGACY = arrayOf(
         android.Manifest.permission.READ_EXTERNAL_STORAGE
     )
@@ -35,10 +42,10 @@ class StoragePermissions(private val activity: Activity, private val context: Co
 
     fun checkMediaPermissions(): PermissionState {
         val apiLevel = Build.VERSION.SDK_INT
-        val permissions = if (apiLevel >= Build.VERSION_CODES.TIRAMISU) { // API 33+
-            PERMISSIONS_API33
-        } else {
-            PERMISSIONS_LEGACY
+        val permissions = when {
+            apiLevel >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> PERMISSIONS_API34
+            apiLevel >= Build.VERSION_CODES.TIRAMISU -> PERMISSIONS_API33
+            else -> PERMISSIONS_LEGACY
         }
 
         var allGranted = true
@@ -56,24 +63,28 @@ class StoragePermissions(private val activity: Activity, private val context: Co
             }
         }
 
-        // Em Android 14+, READ_MEDIA_VISUAL_USER_SELECTED é acesso visual parcial
-        val limited = apiLevel >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE // API 34+
-        // Nota: para API 33, não há partial visual ainda; granted ou denied
+        // Android 14+: acesso visual parcial (READ_MEDIA_VISUAL_USER_SELECTED).
+        val visualSelectedGranted = apiLevel >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
+        val limited = visualSelectedGranted && !allGranted
 
         return PermissionState(
             granted = allGranted,
             limited = limited,
-            denied = anyDenied && !allGranted,
+            denied = anyDenied && !allGranted && !limited,
             shouldShowRationale = shouldShowRationale,
             apiLevel = apiLevel
         )
     }
 
     fun requestMediaPermissions(requestCode: Int) {
-        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            PERMISSIONS_API33
-        } else {
-            PERMISSIONS_LEGACY
+        val permissions = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> PERMISSIONS_API34
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> PERMISSIONS_API33
+            else -> PERMISSIONS_LEGACY
         }
         ActivityCompat.requestPermissions(activity, permissions, requestCode)
     }

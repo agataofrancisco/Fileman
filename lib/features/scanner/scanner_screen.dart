@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:livre/features/scanner/scanner_service.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 
@@ -14,7 +15,7 @@ class ScannerScreen extends StatefulWidget {
 
 class _ScannerScreenState extends State<ScannerScreen> {
   final ScannerService _scanner = ScannerService(
-    StorageInventoryRepositoryImpl(),
+    StorageInventoryRepositoryImpl.shared,
   );
 
   StreamSubscription<ScannerPhaseResult>? _phaseSub;
@@ -71,6 +72,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
       appBar: AppBar(
         title: const Text('Análise de armazenamento'),
         backgroundColor: const Color(0xFF0B0F19),
+        actions: [
+          IconButton(
+            tooltip: 'Dashboard',
+            icon: const Icon(Icons.dashboard_outlined),
+            onPressed: () => context.go('/dashboard'),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(20),
@@ -196,6 +204,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
                       : 'Nova análise'),
                 ),
               ),
+            if (_status == ScannerStatus.cancelled || _status == ScannerStatus.completed) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => context.go('/dashboard'),
+                  icon: const Icon(Icons.dashboard_outlined),
+                  label: const Text('Ver resultados no dashboard'),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
 
             // Resultados parciais

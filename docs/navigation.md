@@ -17,7 +17,8 @@ Onboarding → Permissões → Dashboard → Análise → Resultados → Categor
 - `/scan` — Análise (progresso por fase)
 - `/results` — Resultados (categorias)
 - `/results/:category` — Lista de ficheiros por categoria
-- `/whatsapp` — Media WhatsApp
+- `/large-files` — Ficheiros grandes (ordenação por tamanho)
+- `/whatsapp` — Media WhatsApp (pastas por tamanho, filtros, seleção)
 - `/duplicates` — Grupos de duplicados
 - `/apps` — Aplicações e cache
 - `/classification` — Classificação Jev

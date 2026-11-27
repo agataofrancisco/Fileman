@@ -3,8 +3,52 @@ import 'package:flutter/services.dart';
 
 /// Serviço que comunica com o código nativo Android via MethodChannel.
 /// Canal: ao.libre.fileman/storage
+///
+/// Também recebe eventos nativos:
+///  - `onTrashResult`: resultado do diálogo de lixo/eliminação do sistema.
+///  - `onPermissionsResult`: resposta ao pedido de permissões de mídia.
 class StorageService {
   static const MethodChannel _channel = MethodChannel('ao.libre.fileman/storage');
+
+  static final StreamController<Map<String, dynamic>> _trashController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _permissionController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _safTreeController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  static bool _handlerInstalled = false;
+
+  /// Resultados do diálogo de lixo/eliminação do sistema.
+  static Stream<Map<String, dynamic>> get trashResults => _trashController.stream;
+
+  /// Resultados de pedidos de permissão de mídia.
+  static Stream<Map<String, dynamic>> get permissionResults =>
+      _permissionController.stream;
+
+  /// Árvores SAF escolhidas pelo utilizador.
+  static Stream<Map<String, dynamic>> get safTreeSelections =>
+      _safTreeController.stream;
+
+  /// Instala o handler nativo -> Dart uma única vez.
+  static void _installHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onTrashResult':
+          _trashController.add(_toStringMap(call.arguments));
+          break;
+        case 'onPermissionsResult':
+          _permissionController.add(_toStringMap(call.arguments));
+          break;
+        case 'onSafTreeSelected':
+          _safTreeController.add(_toStringMap(call.arguments));
+          break;
+      }
+      return null;
+    });
+  }
 
   /// Converte Map<Object?, Object?> (retorno do MethodChannel) para Map<String, dynamic>.
   static Map<String, dynamic> _toStringMap(dynamic result) {
@@ -30,8 +74,8 @@ class StorageService {
     }
   }
 
-  /// Solicita permissões de mídia.
-  static Future<void> requestMediaPermissions({int requestCode = 2001}) async {
+  /// Solicita permissões de mídia (não espera pela resposta).
+  static Future<void> requestMediaPermissions({int requestCode = 2002}) async {
     try {
       await _channel.invokeMethod('requestMediaPermissions', {'requestCode': requestCode});
     } on PlatformException catch (e) {
@@ -39,20 +83,65 @@ class StorageService {
     }
   }
 
+  /// Solicita permissões de mídia e espera pela resposta do sistema.
+  ///
+  /// Se o utilizador não responder dentro de [timeout], devolve o estado atual.
+  static Future<Map<String, dynamic>> requestMediaPermissionsAndWait({
+    int requestCode = 2002,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    _installHandler();
+    final completer = Completer<Map<String, dynamic>>();
+    late StreamSubscription<Map<String, dynamic>> sub;
+
+    sub = _permissionController.stream.listen((event) {
+      if (event['requestCode'] == requestCode && !completer.isCompleted) {
+        completer.complete(event);
+      }
+    });
+
+    try {
+      await requestMediaPermissions(requestCode: requestCode);
+    } catch (e) {
+      await sub.cancel();
+      rethrow;
+    }
+
+    try {
+      return await completer.future.timeout(timeout);
+    } on TimeoutException {
+      return checkMediaPermissions();
+    } finally {
+      await sub.cancel();
+    }
+  }
+
   /// Consulta itens de mídia via MediaStore.
-  /// [mediaType]: 'image', 'video', 'audio' ou null para todos.
+  /// [mediaType]: 'image', 'video', 'audio', 'document' ou null para todos.
   /// [limit]: número máximo de itens.
   /// [whatsappOnly]: filtrar apenas origem WhatsApp.
+  /// [relativePath]: filtrar por pasta exata (ex.: 'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/').
+  /// [minSizeBytes]: tamanho mínimo em bytes.
+  /// [modifiedAfterMs]: modificado depois de (epoch ms).
+  /// [sortBySize]: ordenar por tamanho decrescente.
   static Future<List<Map<String, dynamic>>> queryMedia({
     String? mediaType,
     int limit = 200,
     bool whatsappOnly = false,
+    String? relativePath,
+    int? minSizeBytes,
+    int? modifiedAfterMs,
+    bool sortBySize = false,
   }) async {
     try {
       final result = await _channel.invokeMethod('queryMedia', {
         'mediaType': mediaType,
         'limit': limit,
         'whatsappOnly': whatsappOnly,
+        'relativePath': relativePath,
+        'minSizeBytes': minSizeBytes,
+        'modifiedAfterMs': modifiedAfterMs,
+        'sortBySize': sortBySize,
       });
       return _toStringMapList(result);
     } on PlatformException catch (e) {
@@ -60,21 +149,58 @@ class StorageService {
     }
   }
 
-  /// Move URIs do MediaStore para o lixo (createTrashRequest).
-  static Future<List<Map<String, dynamic>>> trashUris(List<String> uris) async {
+  /// Calcula SHA-256 por streaming sobre um content:// URI.
+  ///
+  /// [maxBytes] = 0 para hash completo; >0 para hashing parcial.
+  /// Devolve `{hash, bytesRead, truncated, error}`.
+  static Future<Map<String, dynamic>> hashFile({
+    required String uri,
+    int maxBytes = 0,
+    String algorithm = 'SHA-256',
+  }) async {
+    try {
+      final result = await _channel.invokeMethod('hashFile', {
+        'uri': uri,
+        'maxBytes': maxBytes,
+        'algorithm': algorithm,
+      });
+      return _toStringMap(result);
+    } on PlatformException catch (e) {
+      return {'error': e.message, 'code': e.code};
+    }
+  }
+
+  /// Carrega uma miniatura (JPEG) de um content:// URI.
+  static Future<Uint8List?> loadThumbnail(String uri, {int size = 256}) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('loadThumbnail', {
+        'uri': uri,
+        'size': size,
+      });
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Pede ao sistema para mover URIs do MediaStore para o lixo.
+  /// Devolve `{launched, count}`; o resultado final chega por [trashResults].
+  static Future<Map<String, dynamic>> trashUris(List<String> uris) async {
+    _installHandler();
     try {
       final result = await _channel.invokeMethod('trashUris', {'uris': uris});
-      return _toStringMapList(result);
+      return _toStringMap(result);
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao mover para lixo', e.code);
     }
   }
 
-  /// Eliminação permanente de URIs (createDeleteRequest).
-  static Future<List<Map<String, dynamic>>> deleteUrisPermanently(List<String> uris) async {
+  /// Pede ao sistema para eliminar permanentemente URIs do MediaStore.
+  /// Devolve `{launched, count}`; o resultado final chega por [trashResults].
+  static Future<Map<String, dynamic>> deleteUrisPermanently(List<String> uris) async {
+    _installHandler();
     try {
       final result = await _channel.invokeMethod('deleteUrisPermanently', {'uris': uris});
-      return _toStringMapList(result);
+      return _toStringMap(result);
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao eliminar', e.code);
     }
@@ -118,12 +244,24 @@ class StorageService {
     }
   }
 
+  /// Obtém estatísticas reais dos volumes de armazenamento (StatFs).
+  static Future<List<Map<String, dynamic>>> getVolumes() async {
+    try {
+      final result = await _channel.invokeMethod('getVolumes');
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao obter volumes', e.code);
+    }
+  }
+
   // ========== SAF (Storage Access Framework) ==========
 
   /// Abre o picker do sistema para o utilizador escolher uma pasta (ex.: WhatsApp Media).
-  static Future<void> safOpenTreePicker() async {
+  /// [initialUri] é uma sugestão de pasta inicial (o picker pode ignorar).
+  static Future<void> safOpenTreePicker({String? initialUri}) async {
+    _installHandler();
     try {
-      await _channel.invokeMethod('safOpenTreePicker');
+      await _channel.invokeMethod('safOpenTreePicker', {'initialUri': initialUri});
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao abrir seletor de pasta', e.code);
     }
@@ -138,6 +276,25 @@ class StorageService {
     try {
       final result = await _channel.invokeMethod<List>('safListTree', {
         'treeUri': treeUri,
+        'limit': limit,
+      });
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao listar pasta SAF', e.code);
+    }
+  }
+
+  /// Lista os filhos diretos de uma pasta dentro de uma árvore SAF.
+  /// [parentDocumentUri] = null para a raiz da árvore.
+  static Future<List<Map<String, dynamic>>> safListChildren({
+    String? treeUri,
+    String? parentDocumentUri,
+    int limit = 500,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<List>('safListChildren', {
+        'treeUri': treeUri,
+        'parentDocumentUri': parentDocumentUri,
         'limit': limit,
       });
       return _toStringMapList(result);

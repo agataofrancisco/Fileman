@@ -23,10 +23,16 @@
 - Caminho candidato `/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/` **não foi necessário** — o MediaStore indexa o media do WhatsApp quando as permissões estão concedidas.
 - **Conclusão:** o media do WhatsApp é descobrível via MediaStore sem necessidade de MANAGE_EXTERNAL_STORAGE nem de acesso a `/Android/data`.
 
-### 3. MediaStore.createTrashRequest ✅
+### 3. MediaStore.createTrashRequest ✅ (API) / PENDING (diálogo no device)
 - A API existe e compila na API 33 (validado via wrapper Java `MediaStoreWrapper`).
 - O PendingIntent é criado com sucesso para URIs de MediaStore.
-- O envio do intentSender (mostrar confirmação do sistema) será implementado com `ActivityResultLauncher` numa fase seguinte para evitar ambiguidade de sobrecargas Java/Kotlin.
+- **Implementado no change 05:** o diálogo do sistema é lançado via
+  `MediaStoreWrapper.java#startIntentSenderForResult` (Java evita a ambiguidade
+  de sobrecargas Kotlin/Java) e o resultado chega ao Flutter pelo evento
+  `onTrashResult` do MethodChannel.
+- **PENDING_DEVICE_VALIDATION:** confirmar visualmente o diálogo, o resultado
+  OK/cancelar e a atualização da lista no dispositivo físico (atualmente
+  desconectado).
 
 ### 4. Chrome — página oficial de armazenamento ✅
 - `com.android.chrome` está instalado.
@@ -38,10 +44,31 @@
 - Nossa abordagem (MediaStore + SAF + intents do SO) funciona sem esta permissão especial.
 - Não será incluída no MVP, evitando a política restritiva do Google Play.
 
+### 6. Change 05 — capacidades nativas adicionais (implementadas, PENDING device)
+- **Hash SHA-256 por streaming** sobre `ContentResolver.openInputStream`
+  (`FileHasher.kt`), com hashing parcial de 64 KB e deteção de truncagem.
+- **Miniaturas nativas** via `ContentResolver.loadThumbnail` (API 29+) com
+  fallback legacy, devolvidas como `Uint8List` (`ThumbnailLoader.kt`). Flutter
+  não consegue usar `Image.network` com `content://`.
+- **SAF hierárquico**: `safListChildren(treeUri, parentDocumentUri)` lista
+  subpastas e devolve `isDirectory`; o picker aceita `EXTRA_INITIAL_URI`.
+- **Volumes reais** via `StatFs` sobre `getExternalFilesDirs` (`StorageVolumeStats.kt`).
+- **Permissões Android 14+**: inclui `READ_MEDIA_VISUAL_USER_SELECTED` e
+  distingue acesso parcial (`limited`) de negação total.
+- **Metadados**: `RELATIVE_PATH` (API 29+), `IS_TRASHED` (API 30+), datas
+  normalizadas para milissegundos, colunas por tipo de coleção.
+- **Estado:** `flutter analyze` sem erros/avisos (apenas infos), `flutter test`
+  passa (inclui testes de regressão do agrupamento de pastas), APK debug
+  construído. **PENDING_DEVICE_VALIDATION** para todos os itens acima.
+
 ## Lacunas / itens pendentes
-- O envio do `IntentSender` do `createTrashRequest`/`createDeleteRequest` ainda não foi testado em dispositivo (requer `ActivityResultLauncher` para evitar problemas de sobrecarga Kotlin/Java).
+- O diálogo de `createTrashRequest`/`createDeleteRequest` está implementado,
+  mas ainda não foi confirmado visualmente em dispositivo (Android 11+).
 - A leitura exata de `StorageStatsManager.queryStatsForPackage` requer `PACKAGE_USAGE_STATS` (permissão especial não solicitada por princípio de least privilege); fallback para `openAppStorageSettings` está implementado.
-- O teste de eliminação real (trash/delete com confirmação do usuário) ainda não foi executado — será parte do change 07 (cleanup-selection-and-reporting).
+- O change 07 (cleanup-selection-and-reporting) continua responsável pelo
+  histórico/relatório da limpeza; o pedido ao sistema já é feito no change 05.
+- O dispositivo `112111543J002747` está desconectado; toda a validação física
+  do change 05 está marcada `PENDING_DEVICE_VALIDATION`.
 
 ## Dispositivo físico
 - **Validado em dispositivo real:** SIM (não é emulador).

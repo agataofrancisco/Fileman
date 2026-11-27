@@ -1,9 +1,7 @@
-import 'dart:async';
-import 'dart:io';
-import 'package:crypto/crypto.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/duplicate_group.dart';
+import 'package:livre/features/scanner/storage_service.dart';
 
 /// Resultado da detecção de duplicados.
 class DuplicateDetectionResult {
@@ -11,12 +9,16 @@ class DuplicateDetectionResult {
   final List<DuplicateGroup> similarGroups;
   final int totalCandidates;
   final int potentialSavingsBytes;
+  final int filesConsidered;
+  final int unreadableFiles;
 
   DuplicateDetectionResult({
     required this.exactGroups,
     required this.similarGroups,
     required this.totalCandidates,
     required this.potentialSavingsBytes,
+    this.filesConsidered = 0,
+    this.unreadableFiles = 0,
   });
 }
 
@@ -24,9 +26,12 @@ class DuplicateDetectionResult {
 ///
 /// Estratégia:
 /// 1. Pré-agrupar por sizeBytes (reduz candidatos drasticamente)
-/// 2. Hash parcial (primeiros 64 KB) para filtrar candidatos
-/// 3. Hash completo SHA-256 apenas em candidatos com hash parcial igual
-/// 4. Nunca declarar duplicado exato por pHash ou nome
+/// 2. Hash parcial (primeiros 64 KB) via ContentResolver para filtrar
+/// 3. Hash completo SHA-256 streaming apenas em candidatos com hash parcial igual
+/// 4. Nunca declarar duplicado exato por pHash, nome ou data
+///
+/// Os ficheiros nunca são eliminados por este serviço. A decisão é do
+/// utilizador no ecrã de revisão.
 class DuplicateDetectorService {
   final StorageInventoryRepositoryImpl repository;
   static const int _partialHashSize = 64 * 1024; // 64 KB
@@ -34,8 +39,9 @@ class DuplicateDetectorService {
   DuplicateDetectorService(this.repository);
 
   /// Detecta duplicados exatos entre ficheiros indexados.
-  /// Retorna grupos organizados, com bytes potencialmente poupáveis.
-  Future<DuplicateDetectionResult> detectExactDuplicates() async {
+  Future<DuplicateDetectionResult> detectExactDuplicates({
+    void Function(int done, int total)? onProgress,
+  }) async {
     final files = await _getAllIndexedFiles();
     if (files.isEmpty) {
       return DuplicateDetectionResult(
@@ -43,6 +49,7 @@ class DuplicateDetectorService {
         similarGroups: [],
         totalCandidates: 0,
         potentialSavingsBytes: 0,
+        filesConsidered: 0,
       );
     }
 
@@ -55,7 +62,16 @@ class DuplicateDetectorService {
     }
 
     // Manter apenas grupos com mais de 1 ficheiro do mesmo tamanho
-    final sizeCandidates = bySize.entries.where((e) => e.value.length > 1).toList();
+    final sizeCandidates =
+        bySize.entries.where((e) => e.value.length > 1).toList();
+
+    // Total de hashes parciais a calcular (para progresso honesto)
+    final totalPartialHashes = sizeCandidates.fold<int>(
+      0,
+      (sum, entry) => sum + entry.value.length,
+    );
+    var partialDone = 0;
+    var unreadable = 0;
 
     // 2. Hash parcial para filtrar
     final partialCandidates = <List<IndexedFile>>[];
@@ -63,11 +79,21 @@ class DuplicateDetectorService {
       final partialByHash = <String, List<IndexedFile>>{};
       for (final file in entry.value) {
         try {
-          final partialHash = await _partialHash(file.contentUri);
-          partialByHash.putIfAbsent(partialHash, () => []).add(file);
+          final result = await StorageService.hashFile(
+            uri: file.contentUri,
+            maxBytes: _partialHashSize,
+          );
+          final hash = result['hash'] as String?;
+          if (hash == null || hash.isEmpty) {
+            unreadable++;
+          } else {
+            partialByHash.putIfAbsent(hash, () => []).add(file);
+          }
         } catch (_) {
-          // Ficheiro ilegível — ignorar para detecção
+          unreadable++;
         }
+        partialDone++;
+        onProgress?.call(partialDone, totalPartialHashes);
       }
       // Manter grupos com mesmo hash parcial
       partialCandidates.addAll(
@@ -77,17 +103,24 @@ class DuplicateDetectorService {
 
     // 3. Hash completo SHA-256 para validar candidatos
     final exactGroups = <DuplicateGroup>[];
-    int totalCandidates = 0;
-    int potentialSavings = 0;
+    var totalCandidates = 0;
+    var potentialSavings = 0;
 
     for (final group in partialCandidates) {
       final fullByHash = <String, List<IndexedFile>>{};
       for (final file in group) {
         try {
-          final fullHash = await _fullHash(file.contentUri);
-          fullByHash.putIfAbsent(fullHash, () => []).add(file);
+          final result = await StorageService.hashFile(
+            uri: file.contentUri,
+          );
+          final hash = result['hash'] as String?;
+          if (hash == null || hash.isEmpty) {
+            unreadable++;
+          } else {
+            fullByHash.putIfAbsent(hash, () => []).add(file);
+          }
         } catch (_) {
-          // Ignorar ficheiros ilegíveis
+          unreadable++;
         }
       }
 
@@ -102,7 +135,7 @@ class DuplicateDetectorService {
         potentialSavings += savings;
 
         exactGroups.add(DuplicateGroup(
-          id: 'dup_${entry.hashCode}',
+          id: 'sha256_${entry.key}',
           kind: DuplicateKind.exact,
           fileIds: filesInGroup.map((f) => f.id).toList(),
           candidateSavingsBytes: savings,
@@ -112,50 +145,30 @@ class DuplicateDetectorService {
     }
 
     // Ordenar por maior economia primeiro
-    exactGroups.sort((a, b) => b.candidateSavingsBytes.compareTo(a.candidateSavingsBytes));
+    exactGroups.sort(
+      (a, b) => b.candidateSavingsBytes.compareTo(a.candidateSavingsBytes),
+    );
 
     return DuplicateDetectionResult(
       exactGroups: exactGroups,
-      similarGroups: [], // similar (pHash) não implementado no MVP por segurança
+      similarGroups: const [], // similar (pHash) não implementado por segurança
       totalCandidates: totalCandidates,
       potentialSavingsBytes: potentialSavings,
+      filesConsidered: files.length,
+      unreadableFiles: unreadable,
     );
   }
 
-  /// Hash parcial (primeiros _partialHashSize bytes) para reduzir I/O.
-  Future<String> _partialHash(String uri) async {
-    final file = File(uri);
-    if (!await file.exists()) return '';
-    final raf = file.openRead();
-    final bytes = <int>[];
-    int read = 0;
-    await for (final chunk in raf) {
-      bytes.addAll(chunk);
-      read += chunk.length;
-      if (read >= _partialHashSize) break;
-    }
-    return sha256.convert(bytes).toString();
-  }
-
-  /// Hash completo SHA-256 do ficheiro (streaming, sem carregar tudo na RAM).
-  Future<String> _fullHash(String uri) async {
-    final file = File(uri);
-    if (!await file.exists()) return '';
-    final digest = await sha256.bind(file.openRead()).first;
-    return digest.toString();
-  }
-
-  /// Obtém todos os ficheiros indexados (sem limite para detecção completa).
+  /// Obtém todos os ficheiros indexados em lotes.
   Future<List<IndexedFile>> _getAllIndexedFiles() async {
-    // Consultar em lotes para não materializar tudo na RAM de uma vez
     final all = <IndexedFile>[];
-    int offset = 0;
+    var offset = 0;
     const limit = 1000;
     while (true) {
       final batch = await repository.queryFiles(limit: limit, offset: offset);
       if (batch.isEmpty) break;
-      all.addAll(batch.cast<IndexedFile>());
-      offset += limit;
+      all.addAll(batch);
+      offset += batch.length;
       if (batch.length < limit) break;
     }
     return all;
@@ -165,31 +178,27 @@ class DuplicateDetectorService {
   Future<List<IndexedFile>> getFilesForGroup(DuplicateGroup group) async {
     final result = <IndexedFile>[];
     for (final id in group.fileIds) {
-      final file = await _getFileById(id);
+      final file = await repository.getFile(id);
       if (file != null) result.add(file);
     }
     return result;
   }
 
-  Future<IndexedFile?> _getFileById(String id) async {
-    // Query por ID não é suportada diretamente; filtrar em memória
-    // Em produção, adicionar getFile por ID ao repositório
-    final files = await repository.queryFiles(limit: 10000);
-    return files.firstWhere((f) => f.id == id, orElse: () => throw StateError('não encontrado'));
-  }
-
-  /// Sugere qual ficheiro manter em um grupo (maior resolução/qualidade, depois mais recente).
+  /// Sugere qual ficheiro manter em um grupo.
+  ///
+  /// Prioridade: maior resolução, depois data mais recente, depois nome.
+  /// Não altera a lista recebida.
   IndexedFile suggestKeep(List<IndexedFile> files) {
-    files.sort((a, b) {
-      // Maior resolução primeiro
+    final sorted = [...files];
+    sorted.sort((a, b) {
       final aRes = (a.width ?? 0) * (a.height ?? 0);
       final bRes = (b.width ?? 0) * (b.height ?? 0);
       if (aRes != bRes) return bRes.compareTo(aRes);
-      // Depois mais recente
       final aDate = a.modifiedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       final bDate = b.modifiedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return bDate.compareTo(aDate);
+      if (aDate != bDate) return bDate.compareTo(aDate);
+      return (a.displayName ?? '').compareTo(b.displayName ?? '');
     });
-    return files.first;
+    return sorted.first;
   }
 }

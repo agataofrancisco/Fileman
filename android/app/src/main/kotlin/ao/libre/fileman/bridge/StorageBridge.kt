@@ -8,7 +8,10 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import ao.libre.fileman.storage.MediaStoreInventory
 import ao.libre.fileman.storage.AppStorageStats
+import ao.libre.fileman.storage.FileHasher
 import ao.libre.fileman.storage.SafDocumentTreeInventory
+import ao.libre.fileman.storage.StorageVolumeStats
+import ao.libre.fileman.storage.ThumbnailLoader
 import ao.libre.fileman.cleanup.MediaStoreTrashAdapter
 import ao.libre.fileman.permissions.StoragePermissions
 
@@ -64,24 +67,64 @@ class StorageBridge private constructor(
                 val mediaType = call.argument<String>("mediaType")
                 val limit = call.argument<Int>("limit") ?: 200
                 val whatsappOnly = call.argument<Boolean>("whatsappOnly") ?: false
-                val items = mediaInventory.queryMedia(mediaType, limit, whatsappOnly)
+                val relativePath = call.argument<String>("relativePath")
+                val minSizeBytes = call.argument<Number>("minSizeBytes")?.toLong()
+                val modifiedAfterMs = call.argument<Number>("modifiedAfterMs")?.toLong()
+                val sortBySize = call.argument<Boolean>("sortBySize") ?: false
+                val items = mediaInventory.queryMedia(
+                    mediaType = mediaType,
+                    limit = limit,
+                    whatsappOnly = whatsappOnly,
+                    relativePath = relativePath,
+                    minSizeBytes = minSizeBytes,
+                    modifiedAfterMs = modifiedAfterMs,
+                    sortBySize = sortBySize
+                )
                 result.success(items.map { itemToMap(it) })
+            }
+            "hashFile" -> {
+                val uri = Uri.parse(call.argument<String>("uri") ?: "")
+                val maxBytes = call.argument<Number>("maxBytes")?.toLong() ?: 0L
+                val algorithm = call.argument<String>("algorithm") ?: "SHA-256"
+                Thread {
+                    val hashResult = FileHasher.hash(
+                        activity.contentResolver, uri, maxBytes, algorithm
+                    )
+                    activity.runOnUiThread {
+                        result.success(
+                            mapOf(
+                                "hash" to hashResult.hash,
+                                "bytesRead" to hashResult.bytesRead,
+                                "truncated" to hashResult.truncated,
+                                "error" to hashResult.error
+                            )
+                        )
+                    }
+                }.start()
+            }
+            "loadThumbnail" -> {
+                val uri = Uri.parse(call.argument<String>("uri") ?: "")
+                val size = call.argument<Int>("size") ?: 256
+                Thread {
+                    val bytes = ThumbnailLoader.load(activity.contentResolver, uri, size)
+                    activity.runOnUiThread { result.success(bytes) }
+                }.start()
             }
             "trashUris" -> {
                 val uris = call.argument<List<String>>("uris") ?: emptyList()
                 val uriObjects = uris.map { Uri.parse(it) }
-                trashAdapter.trashUris(uriObjects) { trashResults ->
+                val launched = trashAdapter.trashUris(uriObjects) { trashResults ->
                     LogBridge.d("trashUris submitted: ${trashResults.size} URI(s)")
                 }
-                result.success(null)
+                result.success(mapOf("launched" to launched, "count" to uriObjects.size))
             }
             "deleteUrisPermanently" -> {
                 val uris = call.argument<List<String>>("uris") ?: emptyList()
                 val uriObjects = uris.map { Uri.parse(it) }
-                trashAdapter.deleteUrisPermanently(uriObjects) { deleteResults ->
+                val launched = trashAdapter.deleteUrisPermanently(uriObjects) { deleteResults ->
                     LogBridge.d("deleteUrisPermanently submitted: ${deleteResults.size} URI(s)")
                 }
-                result.success(null)
+                result.success(mapOf("launched" to launched, "count" to uriObjects.size))
             }
             "getAppStorageInfo" -> {
                 val packageName = call.argument<String>("packageName") ?: ""
@@ -100,9 +143,26 @@ class StorageBridge private constructor(
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())
             }
+            "getVolumes" -> {
+                val volumes = StorageVolumeStats.getVolumes(activity.applicationContext)
+                result.success(
+                    volumes.map {
+                        mapOf(
+                            "id" to it.id,
+                            "displayName" to it.displayName,
+                            "totalBytes" to it.totalBytes,
+                            "freeBytes" to it.freeBytes,
+                            "mounted" to it.mounted,
+                            "kind" to it.kind
+                        )
+                    }
+                )
+            }
             // --- SAF ---
             "safOpenTreePicker" -> {
-                safInventory.openDocumentTreePicker()
+                val initialUriString = call.argument<String>("initialUri")
+                val initialUri = if (initialUriString != null) Uri.parse(initialUriString) else null
+                safInventory.openDocumentTreePicker(initialUri)
                 result.success(null)
             }
             "safListTree" -> {
@@ -115,6 +175,24 @@ class StorageBridge private constructor(
                 }
                 lastTreeUri = treeUri
                 val items = safInventory.listTreeDocuments(treeUri, limit)
+                result.success(items.map { safItemToMap(it) })
+            }
+            "safListChildren" -> {
+                val treeUriString = call.argument<String>("treeUri") ?: null
+                val parentDocumentUriString = call.argument<String>("parentDocumentUri") ?: null
+                val limit = call.argument<Int>("limit") ?: 200
+                val treeUri = if (treeUriString != null) Uri.parse(treeUriString) else lastTreeUri
+                if (treeUri == null) {
+                    result.error("NO_TREE_URI", "Nenhuma árvore SAF selecionada", null)
+                    return@onMethodCall
+                }
+                lastTreeUri = treeUri
+                val parentUri = if (parentDocumentUriString != null) {
+                    Uri.parse(parentDocumentUriString)
+                } else {
+                    null
+                }
+                val items = safInventory.listChildren(treeUri, parentUri, limit)
                 result.success(items.map { safItemToMap(it) })
             }
             "safSupportsDelete" -> {
@@ -140,23 +218,42 @@ class StorageBridge private constructor(
 
     /** Encaminhar onActivityResult da Activity para tratar trash/delete e SAF. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val trashPayload = trashAdapter.handleActivityResult(requestCode, resultCode)
+        if (trashPayload != null) {
+            LogBridge.d("Trash/delete resultCode=$resultCode payload=$trashPayload")
+            channel.invokeMethod("onTrashResult", trashPayload)
+            return
+        }
+
         when (requestCode) {
-            MediaStoreTrashAdapter.getTrashRequestCode() -> {
-                val success = resultCode == Activity.RESULT_OK
-                LogBridge.d("Trash resultCode=$resultCode success=$success")
-            }
-            MediaStoreTrashAdapter.getDeleteRequestCode() -> {
-                val success = resultCode == Activity.RESULT_OK
-                LogBridge.d("Delete resultCode=$resultCode success=$success")
-            }
             SafDocumentTreeInventory.REQUEST_OPEN_TREE -> {
                 val treeUri = safInventory.onTreeResult(resultCode, data)
                 if (treeUri != null) {
                     lastTreeUri = treeUri
                     LogBridge.d("SAF tree selected: $treeUri")
+                    channel.invokeMethod(
+                        "onSafTreeSelected",
+                        mapOf("treeUri" to treeUri.toString())
+                    )
                 }
             }
         }
+    }
+
+    /** Notifica o Flutter quando o utilizador responde ao pedido de permissões. */
+    fun onRequestPermissionsResult(
+        requestCode: Int,
+        @Suppress("UNUSED_PARAMETER") requestedPermissions: Array<out String>,
+        @Suppress("UNUSED_PARAMETER") grantResults: IntArray
+    ) {
+        val state = permissions.checkMediaPermissions()
+        channel.invokeMethod(
+            "onPermissionsResult",
+            mapOf(
+                "requestCode" to requestCode,
+                "state" to permissionStateToMap(state)
+            )
+        )
     }
 
     private fun permissionStateToMap(state: StoragePermissions.PermissionState): Map<String, Any?> {
@@ -179,6 +276,7 @@ class StorageBridge private constructor(
             "capturedAt" to item.capturedAt,
             "addedAt" to item.addedAt,
             "bucket" to item.bucket,
+            "relativePath" to item.relativePath,
             "uri" to item.uri,
             "isTrashed" to item.isTrashed,
             "width" to item.width,
@@ -197,7 +295,8 @@ class StorageBridge private constructor(
             "sizeBytes" to item.sizeBytes,
             "modifiedAt" to item.modifiedAt,
             "uri" to item.uri,
-            "mediaKind" to item.mediaKind
+            "mediaKind" to item.mediaKind,
+            "isDirectory" to item.isDirectory
         )
     }
 

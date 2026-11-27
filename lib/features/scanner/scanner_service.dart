@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/storage_source.dart';
+import 'package:livre/domain/entities/storage_volume.dart';
 import 'storage_service.dart';
 
 /// Estado do scanner.
@@ -77,6 +78,7 @@ class ScannerService {
 
       final sources = await _discoverSources();
       await repository.setSources(sources);
+      await _loadVolumes();
 
       // Fase 2: metadados e indexação por fonte
       for (final source in sources) {
@@ -119,6 +121,25 @@ class ScannerService {
     }
   }
 
+  Future<void> _loadVolumes() async {
+    try {
+      final raw = await StorageService.getVolumes();
+      final volumes = raw.map((volume) {
+        return StorageVolume(
+          id: (volume['id'] as String?) ?? 'primary',
+          displayName: (volume['displayName'] as String?) ?? 'Armazenamento',
+          totalBytes: (volume['totalBytes'] as num?)?.toInt(),
+          freeBytes: (volume['freeBytes'] as num?)?.toInt(),
+          kind: (volume['kind'] as String?) ?? 'internal',
+          mounted: volume['mounted'] == true,
+        );
+      }).toList();
+      await repository.setVolumes(volumes);
+    } catch (_) {
+      // Volumes são informativos; a análise pode continuar sem eles.
+    }
+  }
+
   Future<List<StorageSource>> _discoverSources() async {
     final perms = await StorageService.checkMediaPermissions();
     final sources = <StorageSource>[];
@@ -157,6 +178,18 @@ class ScannerService {
   }
 
   Future<void> _indexSource(StorageSource source, {int limitPerSource = 500}) async {
+    // A fonte SAF só é indexada quando o utilizador escolheu uma pasta.
+    // Nesta fase, o scanner não tem uma árvore SAF associada; não fingir
+    // cobertura que não existe.
+    if (source.kind != StorageSourceKind.mediaStore) {
+      _phaseController.add(ScannerPhaseResult(
+        phase: 'sem_pasta_${source.kind}',
+        itemsSeen: _seenCount,
+        itemsIndexed: _indexedCount,
+      ));
+      return;
+    }
+
     try {
       final items = await StorageService.queryMedia(
         limit: limitPerSource,
@@ -196,6 +229,8 @@ class ScannerService {
           protected: false,
           accessStatus: AccessStatus.accessible,
           scanGeneration: _scanGeneration,
+          sourceKind: item['sourceKind'] as String?,
+          relativePath: item['relativePath'] as String?,
         ));
       }
 

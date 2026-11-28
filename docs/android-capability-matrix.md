@@ -23,6 +23,8 @@ Colunas: Função | Android min | Android target | Permissão | API | Confirmaç
 | Abrir definições de armazenamento da app | 24 | 36 | Nenhuma | ACTION_APPLICATION_DETAILS_SETTINGS | Não | Página oficial do SO | Nenhum dado direto | Mensagem explicativa | Sim | developer.android.com | PENDING |
 | MANAGE_EXTERNAL_STORAGE | 30 | 36 | Permissão especial | Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION | Sim (utilizador concede) | Amplo (sujeito a restrições fabricantes) | Diretórios privados de outras apps | Variante sem a permissão | Só se justificada à Play | developer.android.com/training/data-storage/manage-all-files | PENDING |
 | WhatsApp media | 24 | 36 | READ_MEDIA_* | MediaStore / caminho candidato | Não | Media indexado acessível (20 itens na API 33) | Bases de dados privadas, conversas cifradas | SAF / seletor do utilizador | Sim | (candidato de descoberta, validado parcialmente) | PENDING (agrupamento por pastas, miniaturas e trash) |
+| Relatório/histórico de limpeza (sessão) | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Operações desta sessão | Histórico permanente | Relatório é só da sessão (perdido ao reiniciar) | Sim | (interno da app) | PENDING |
+| Fila de revisão pré-limpeza | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Itens selecionados em espera | Itens de outras sessões | Fila é só da sessão | Sim | (interno da app) | PENDING |
 
 Versões cobertas na matriz: Android 11 (API 30), 13 (API 33), 14 (API 34), 15 (API 35), 16 (API 36).
 Resultado em device físico: **PENDING** — nenhum dispositivo físico conectado neste ambiente.
@@ -46,3 +48,15 @@ Resultado em device físico: **PENDING** — nenhum dispositivo físico conectad
   debug: sucesso.
 - **PENDING_DEVICE_VALIDATION**: listagem de apps, tamanho do APK, limpeza da
   cache da própria LIVRE e abertura das definições no dispositivo.
+
+## Estado do change 07 (2026-11-27)
+- Implementado e compilado: fila de revisão (`/review`), histórico/relatório
+  (`/cleanup-report`) e `CleanupReportStore` em memória (sessão apenas).
+- Ficheiros grandes e duplicados enviam a seleção para a fila de revisão;
+  WhatsApp mantém fluxo imediato mas regista operações no histórico.
+- Sem métricas de "bytes libertados" inventadas (MediaStore não devolve);
+  mostramos "selecionados" e comunicamos a limitação.
+- `flutter analyze`: sem erros/avisos. `flutter test`: passa (17 testes). APK
+  debug: sucesso.
+- **PENDING_DEVICE_VALIDATION**: fila de revisão, diálogo único do sistema,
+  relatório de operações e registo do WhatsApp no dispositivo.

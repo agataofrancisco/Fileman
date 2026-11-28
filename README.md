@@ -17,10 +17,11 @@ UI e documentação em português de Angola (pt-AO). Identificadores técnicos e
 Implementação incremental em curso. Concluídos: change 00 (fundação/OpenSpec),
 01 (PoC Android validada em dispositivo), 02 (permissões + índice), 03
 (dashboard + explorer), 04 (duplicados + ficheiros grandes), 05 (gestor de
-média do WhatsApp) e 06 (aplicações e cache, com limpeza apenas da cache da
-própria LIVRE). Ver `docs/` e `openspec/`.
+média do WhatsApp), 06 (aplicações e cache, com limpeza apenas da cache da
+própria LIVRE) e 07 (fila de revisão, histórico e relatório de limpeza). Ver
+`docs/` e `openspec/`.
 
-> Validação física dos changes 05 e 06 marcada `PENDING_DEVICE_VALIDATION`
+> Validação física dos changes 05, 06 e 07 marcada `PENDING_DEVICE_VALIDATION`
 > enquanto o dispositivo de teste estiver desconectado.
 
 ## Licença

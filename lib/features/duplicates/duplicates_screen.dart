@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'dart:async';
+import 'package:go_router/go_router.dart';
 import 'package:livre/features/duplicates/duplicate_detector_service.dart';
-import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/duplicate_group.dart';
+import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Ecrã de duplicados — grupos visuais de ficheiros idênticos.
@@ -29,36 +29,15 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
   String? _error;
   final Set<String> _selectedForDeletion = {}; // IDs selecionados para eliminar
   final Map<String, IndexedFile> _fileCache = {};
-  StreamSubscription<Map<String, dynamic>>? _trashSub;
 
   @override
   void initState() {
     super.initState();
-    _trashSub = StorageService.trashResults.listen((event) {
-      if (!mounted) return;
-      final success = event['success'] == true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            success
-                ? 'Pedido concluído. A lista será atualizada.'
-                : 'Operação cancelada. Nada foi eliminado.',
-          ),
-          backgroundColor:
-              success ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
-        ),
-      );
-      if (success) {
-        setState(_selectedForDeletion.clear);
-        _redetect();
-      }
-    });
     _loadDuplicates();
   }
 
   @override
   void dispose() {
-    _trashSub?.cancel();
     super.dispose();
   }
 
@@ -421,12 +400,14 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF151B2A),
-        title: const Text('Confirmar eliminação',
-            style: TextStyle(color: Colors.white)),
+        title: const Text(
+          'Enviar para a fila de revisão',
+          style: TextStyle(color: Colors.white),
+        ),
         content: Text(
-          'Vai pedir ao sistema para mover $_selectedCount ficheiro(s) '
-          '(${_formatBytes(_selectedBytes)}) para o lixo. '
-          'Pode restaurar no sistema. Pelo menos um exemplar por grupo será mantido.',
+          '${_selectedCount} cópia(s) serão adicionadas à fila de revisão '
+          '(${_formatBytes(_selectedBytes)}). Na fila, pode rever e confirmar '
+          'a eliminação em conjunto com outros itens.',
           style: const TextStyle(color: Color(0xFF94A3B8)),
         ),
         actions: [
@@ -436,46 +417,39 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(context, true),
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Mover para o lixo'),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('Adicionar à revisão'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF8B5CF6),
+            ),
           ),
         ],
       ),
     );
+    if (confirmed != true) return;
 
-    if (confirmed == true) {
-      final uris = _selectedForDeletion
-          .map((id) => _fileCache[id]?.contentUri)
-          .whereType<String>()
-          .toList();
-      if (uris.isEmpty) return;
-
-      try {
-        final result = await StorageService.trashUris(uris);
-        final launched = result['launched'] == true;
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              launched
-                  ? 'Confirme no diálogo do sistema. Nada é eliminado sem a sua confirmação.'
-                  : 'O sistema não abriu o diálogo de lixo (requer Android 11+).',
-            ),
-            backgroundColor:
-                launched ? const Color(0xFF8B5CF6) : const Color(0xFFF59E0B),
-          ),
-        );
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Falha ao pedir eliminação: $e'),
-            backgroundColor: const Color(0xFFEF4444),
-          ),
-        );
-      }
+    final items = <PendingCleanupItem>[];
+    for (final id in _selectedForDeletion) {
+      final file = _fileCache[id];
+      if (file == null) continue;
+      items.add(
+        PendingCleanupItem(
+          id: file.id,
+          displayName: file.displayName ?? 'sem nome',
+          mime: file.mime,
+          sizeBytes: file.sizeBytes,
+          contentUri: file.contentUri,
+          category: 'duplicates',
+          source: 'Duplicados',
+        ),
+      );
     }
+
+    if (!mounted) return;
+    if (items.isNotEmpty) {
+      CleanupReportStore.shared.addAllPending(items);
+    }
+    context.push('/review');
   }
 
   String _formatBytes(int bytes) {

@@ -81,6 +81,19 @@
   **PENDING_DEVICE_VALIDATION** para a listagem de apps, tamanho de APK e
   limpeza da cache da própria app.
 
+### 8. Change 07 — fila de revisão, histórico e relatório (implementado, PENDING device)
+- `CleanupReportStore` em memória (sessão apenas): fila de revisão e histórico
+  de operações de limpeza (ficheiros grandes, duplicados, WhatsApp, cache da
+  LIVRE).
+- `/review`: fila de revisão consolidada com diálogo único do sistema para toda
+  a fila; mostra bytes selecionados (não "libertados", que o MediaStore não
+  devolve).
+- `/cleanup-report`: histórico da sessão com resumo e resultados por URI.
+- Ficheiros grandes e duplicados enviam seleção para a fila de revisão;
+  WhatsApp mantém fluxo imediato mas regista operações no histórico.
+- **Estado:** `flutter analyze` sem erros/avisos, `flutter test` passa (17
+  testes), APK debug construído. **PENDING_DEVICE_VALIDATION**.
+
 ## Lacunas / itens pendentes
 - O diálogo de `createTrashRequest`/`createDeleteRequest` está implementado,
   mas ainda não foi confirmado visualmente em dispositivo (Android 11+).
@@ -91,7 +104,7 @@
   mostra dados/cache de outras apps; mostra o APK e atalhos para as definições
   oficiais do Android (change 06).
 - O dispositivo `112111543J002747` está desconectado; toda a validação física
-  dos changes 05 e 06 está marcada `PENDING_DEVICE_VALIDATION`.
+  dos changes 05, 06 e 07 está marcada `PENDING_DEVICE_VALIDATION`.
 
 ## Dispositivo físico
 - **Validado em dispositivo real:** SIM (não é emulador).

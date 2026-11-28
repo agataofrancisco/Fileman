@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:livre/features/scanner/storage_service.dart';
+import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/whatsapp/whatsapp_media_service.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
@@ -195,6 +196,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     if (!mounted) return;
     final success = event['success'] == true;
     final count = (event['count'] as num?)?.toInt() ?? 0;
+    final selectedBytes = _selectedBytes;
+    final items = _selected.values.toList();
+    final rawResults = (event['results'] as List?) ?? [];
+    final results = rawResults
+        .map((e) => CleanupItemResult.fromMap(e as Map<String, dynamic>))
+        .toList();
     setState(() => _trashInFlight = false);
     _showSnack(
       success
@@ -206,6 +213,16 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       setState(() => _selected.clear());
       _reload();
     }
+    // Registar operação no histórico (sessão apenas).
+    CleanupReportStore.shared.recordOperation(
+      category: 'whatsapp',
+      source: 'WhatsApp',
+      method: 'trash',
+      itemCount: items.length,
+      selectedBytes: selectedBytes,
+      success: success,
+      results: results,
+    );
   }
 
   void _showSnack(String message, Color color) {
@@ -537,6 +554,9 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     }
 
     if (!mounted) return;
+    final safSelectedBytes = _selectedBytes;
+    final safItemCount = items.length;
+    final safSuccess = failed == 0;
     setState(() {
       _trashInFlight = false;
       _selected.clear();
@@ -544,6 +564,16 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     _showSnack(
       '$deleted eliminado(s), $failed falha(s).',
       failed > 0 ? const Color(0xFFF59E0B) : const Color(0xFF22C55E),
+    );
+    // Registar operação no histórico (sessão apenas).
+    CleanupReportStore.shared.recordOperation(
+      category: 'whatsapp',
+      source: 'WhatsApp',
+      method: 'delete',
+      itemCount: safItemCount,
+      selectedBytes: safSelectedBytes,
+      success: safSuccess,
+      results: const [],
     );
     await _reload();
   }

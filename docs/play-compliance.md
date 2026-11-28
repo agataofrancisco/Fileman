@@ -1,24 +1,39 @@
 # Conformidade Google Play — LIVRE
 
 ## MANAGE_EXTERNAL_STORAGE
-- Permissão especial (Android 11+), sujeita a política Play.
-- Incluir apenas se justificar concretamente a função principal de gestão de ficheiros e MediaStore/SAF forem insuficientes.
-- Criar variante/estratégia que funcione sem ela.
-- Mesmo com a permissão, **não aceder a diretórios internos privados nem `/Android/data` de outras apps**.
-- Preparar declaração Play e evidência de necessidade. Não usar como atalho universal.
+- **Não usada.** A LIVRE funciona com MediaStore + SAF + intents oficiais do SO,
+  sem esta permissão especial. Variante sem ela implementada e compilada.
+- Mesmo que fosse usada, não acederia a diretórios internos privados nem a
+  `/Android/data` de outras apps.
 
-## Políticas a verificar
-- Acesso a fotos/vídeos (foto e vídeo do utilizador).
-- Visibilidade de aplicações (package visibility; não requerer `QUERY_ALL_PACKAGES` salvo caso aprovado).
-- Uso de dados e secção Data Safety do console Play.
-- Descrição honesta, privacy policy, disclosures e procedimento de remoção de dados próprios.
+## Permissões declaradas (escopo mínimo)
+- `READ_MEDIA_IMAGES/VIDEO/AUDIO` (Android 13+) + `READ_EXTERNAL_STORAGE`
+  (maxSdk 32, legado): listagem de média partilhada via MediaStore.
+- `INTERNET`: gateway Jev/TypeSafe (opcional, opt-in) e download do modelo OCR
+  do ML Kit na primeira utilização.
+- **Não usadas (por princípio de least privilege e política Play):**
+  `QUERY_ALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE`, `PACKAGE_USAGE_STATS`,
+  `AccessibilityService`. Visibilidade de apps via `<queries>` (MAIN/LAUNCHER)
+  apenas.
+
+## Políticas a verificar — estado
+- Acesso a fotos/vídeos: via MediaStore com permissão just-in-time. ✅
+- Visibilidade de aplicações: `<queries>` MAIN/LAUNCHER, sem `QUERY_ALL_PACKAGES`. ✅
+- Uso de dados / Data Safety do console Play: documentado em
+  `docs/privacy-policy-pt-AO.md`. ✅
+- Descrição honesta, privacy policy, disclosures e procedimento de remoção de
+  dados próprios: privacy policy criada em pt-AO. ✅
+- Consentimento Jev opt-in divulgado: feature flag desligada por defeito,
+  consentimento por escopo (texto/imagem), orçamento por sessão. ✅
+- Não prometer limpeza impossível (cache privada do Chrome, base de dados do
+  WhatsApp): comunicado nos ecrãs e docs. ✅
 
 ## APK externo vs Play
-- Identificar diferenças de permissões entre release APK externa e build Play.
-- Não promover trabalho que burle políticas do Google Play.
+- Mesmo conjunto de permissões para release externa e Play. Não promover trabalho
+  que burle políticas do Google Play. ✅
 
 ## Declarações necessárias
-- Justificativa de `MANAGE_EXTERNAL_STORAGE` (se usada).
-- Textos de privacidade em pt-AO.
-- Consentimento Jev opt-in divulgado.
-- Não prometer limpeza impossível (ex.: cache privada do Chrome, base de dados do WhatsApp).
+- Justificativa de `MANAGE_EXTERNAL_STORAGE`: não usada (variante sem ela).
+- Textos de privacidade em pt-AO: `docs/privacy-policy-pt-AO.md`.
+- Consentimento Jev opt-in divulgado: docs + ecrã `/classification`.
+

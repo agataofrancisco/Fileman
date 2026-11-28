@@ -6,9 +6,17 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+    <!-- Rede: necessária apenas para o gateway Jev/TypeSafe (opcional, opt-in) e
+         para descarregar o modelo de OCR do ML Kit na primeira utilização. Não
+         envia ficheiros pessoais sem consentimento explícito. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Permissão legado para Android < 13 (mantida para compatibilidade) -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+
+    <!-- Escopo mínimo de permissões. NÃO usar: QUERY_ALL_PACKAGES, MANAGE_EXTERNAL_STORAGE,
+         PACKAGE_USAGE_STATS, AccessibilityService nem aceder a /Android/data de outras apps. -->
 
     <application
         android:label="livre"

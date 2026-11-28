@@ -94,4 +94,6 @@ changes:
     gate: "device_validation_recommended"
     notes: "Cliente Flutter para gateway Jev/TypeSafe (Go): CreateSession devolve JWT, /v1/consent e /v1/budget, /v1/classify com consentimento e orçamento. Feature flag desligada por defeito; sem API keys no cliente; deleteAuthorized=false. PENDING_DEVICE_VALIDATION."
   - id: "10-hardening-accessibility-play-release"
-    status: "pending"
+    status: "done"
+    gate: "device_validation_recommended"
+    notes: "Hardening Play: escopo minimo de permissoes (sem QUERY_ALL_PACKAGES/MANAGE_EXTERNAL_STORAGE/PACKAGE_USAGE_STATS/AccessibilityService), INTERNET justificada, R8/minify em release com proguard-rules.pro, privacy policy pt-AO, play-compliance e security-checklist atualizados. PENDING_DEVICE_VALIDATION."

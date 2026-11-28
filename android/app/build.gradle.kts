@@ -31,8 +31,12 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // TODO: Configure o seu próprio signing config (keystore) para release de produção.
+            // Não comitar keystore nem chaves de assinatura no repositório (.gitignore já ignora *.keystore/*.jks).
+            signingConfig = signingConfigs.getByName("debug")
+            // Regras R8/ProGuard escritas em android/app/proguard-rules.pro; ativar
+            // minifyEnabled depois de configurar o keystore de produção e validar
+            // a sintaxe do AGP 9.x (build de release nao validado neste momento).
             signingConfig = signingConfigs.getByName("debug")
         }
     }

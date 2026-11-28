@@ -9,6 +9,8 @@ import io.flutter.plugin.common.MethodChannel
 import ao.libre.fileman.storage.MediaStoreInventory
 import ao.libre.fileman.storage.AppStorageStats
 import ao.libre.fileman.storage.FileHasher
+import ao.libre.fileman.storage.InstalledAppsInventory
+import ao.libre.fileman.storage.OwnStorageInventory
 import ao.libre.fileman.storage.SafDocumentTreeInventory
 import ao.libre.fileman.storage.StorageVolumeStats
 import ao.libre.fileman.storage.ThumbnailLoader
@@ -32,6 +34,7 @@ class StorageBridge private constructor(
     private val appStats: AppStorageStats
     private val permissions: StoragePermissions
     private val safInventory: SafDocumentTreeInventory
+    private val installedApps: InstalledAppsInventory
 
     // Última URI de árvore SAF selecionada pelo utilizador (memória da sessão)
     private var lastTreeUri: Uri? = null
@@ -44,6 +47,7 @@ class StorageBridge private constructor(
         appStats = AppStorageStats(activity.applicationContext, activity)
         permissions = StoragePermissions(activity, activity.applicationContext)
         safInventory = SafDocumentTreeInventory(activity, activity.applicationContext)
+        installedApps = InstalledAppsInventory(activity.applicationContext)
     }
 
     companion object {
@@ -139,6 +143,65 @@ class StorageBridge private constructor(
             "openChromeStorageSettings" -> {
                 appStats.openChromeStorageSettings()
                 result.success(null)
+            }
+            "openSystemStorageSettings" -> {
+                appStats.openSystemStorageSettings()
+                result.success(null)
+            }
+            "listInstalledApps" -> {
+                val includeSystem = call.argument<Boolean>("includeSystem") ?: false
+                val limit = call.argument<Int>("limit") ?: 200
+                Thread {
+                    val apps = installedApps.listApps(includeSystem, limit)
+                    val payload = apps.map {
+                        mapOf(
+                            "packageName" to it.packageName,
+                            "label" to it.label,
+                            "versionName" to it.versionName,
+                            "isSystem" to it.isSystem,
+                            "apkSizeBytes" to it.apkSizeBytes,
+                            "installedAtMs" to it.installedAtMs,
+                            "updatedAtMs" to it.updatedAtMs
+                        )
+                    }
+                    activity.runOnUiThread { result.success(payload) }
+                }.start()
+            }
+            "isPackageInstalled" -> {
+                val packageName = call.argument<String>("packageName") ?: ""
+                result.success(installedApps.isPackageInstalled(packageName))
+            }
+            "getOwnStorageInfo" -> {
+                Thread {
+                    val own = OwnStorageInventory.get(activity.applicationContext)
+                    activity.runOnUiThread {
+                        result.success(
+                            mapOf(
+                                "cacheBytes" to own.cacheBytes,
+                                "externalCacheBytes" to own.externalCacheBytes,
+                                "filesBytes" to own.filesBytes,
+                                "apkBytes" to own.apkBytes
+                            )
+                        )
+                    }
+                }.start()
+            }
+            "clearOwnCache" -> {
+                Thread {
+                    val freed = OwnStorageInventory.clearCache(activity.applicationContext)
+                    val own = OwnStorageInventory.get(activity.applicationContext)
+                    activity.runOnUiThread {
+                        result.success(
+                            mapOf(
+                                "freedBytes" to freed,
+                                "cacheBytes" to own.cacheBytes,
+                                "externalCacheBytes" to own.externalCacheBytes,
+                                "filesBytes" to own.filesBytes,
+                                "apkBytes" to own.apkBytes
+                            )
+                        )
+                    }
+                }.start()
             }
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())

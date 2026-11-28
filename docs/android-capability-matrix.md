@@ -14,8 +14,12 @@ Colunas: Função | Android min | Android target | Permissão | API | Confirmaç
 | Miniaturas de media | 24 | 36 | READ_MEDIA_* | ContentResolver.loadThumbnail (29+) / Thumbnails legacy | Não | Media acessível | Itens sem miniatura | Ícone genérico | Sim | developer.android.com/reference/android/content/ContentResolver#loadThumbnail | PENDING |
 | Hash SHA-256 local | 24 | 36 | READ_MEDIA_* | ContentResolver.openInputStream + MessageDigest | Não | Media acessível | Itens sem permissão/stream | Hash parcial + erro honesto | Sim | developer.android.com/reference/java/security/MessageDigest | PENDING |
 | Volumes e espaço livre | 24 | 36 | Nenhuma | StatFs + getExternalFilesDirs | Não | Volumes acessíveis à app | Volumes não montados | Ocultar volume | Sim | developer.android.com/reference/android/os/StatFs | PENDING |
-| Estatísticas de armazenamento por app | 28 | 36 | PACKAGE_USAGE_STATS (especial) | StorageStatsManager | Não | Estimativas por categoria (quando API permite) | Tamanho exato de ficheiros privados | Abrir definições de armazenamento | Sim (justificar) | developer.android.com/reference/android/app/usage/StorageStatsManager | PENDING |
-| Limpar cache externa (app alvo) | 28 | 36 | Nenhuma | StorageManager.ACTION_CLEAR_APP_CACHE | Sim | Cache externa (plataformas suportadas) | Cache interna Chrome, dados privados | ACTION_APPLICATION_DETAILS_SETTINGS | Sim | developer.android.com/reference/android/os/storage/StorageManager | PENDING |
+| Estatísticas de armazenamento por app | 28 | 36 | PACKAGE_USAGE_STATS (especial, **não solicitada**) | StorageStatsManager | Não | Nada por app sem a permissão; APK via ApplicationInfo | Dados/cache de outras apps | Tamanho do APK + abrir definições | Sim (mas não usada) | developer.android.com/reference/android/app/usage/StorageStatsManager | PENDING (fallback implementado) |
+| Limpar cache de outra app | 24 | 36 | CLEAR_APP_CACHE (assinatura/sistema) | StorageManager.ACTION_CLEAR_APP_CACHE | Sim (se sistema) | Nada para apps de terceiros | Cache/dados de outras apps | ACTION_APPLICATION_DETAILS_SETTINGS | Sim (fallback) | developer.android.com/reference/android/os/storage/StorageManager | PENDING (não aplicável; fallback) |
+| Limpar cache da própria LIVRE | 24 | 36 | Nenhuma | File.delete em cacheDir/externalCacheDir | Não | Cache da própria app | Dados internos, preferências, bases de dados | Confirmação + medição antes/depois | Sim | developer.android.com/reference/android/content/Context#getCacheDir | PENDING |
+| Listar apps com lançador | 24 | 36 | Nenhuma (visibilidade via `<queries>`) | PackageManager.queryIntentActivities(MAIN/LAUNCHER) | Não | Apps com lançador visíveis | Apps sem lançador, QUERY_ALL_PACKAGES | Toggle "apps de sistema" + definições | Sim | developer.android.com/training/package-visibility | PENDING |
+| Tamanho do APK por app | 24 | 36 | Nenhuma | ApplicationInfo.publicSourceDir + splitPublicSourceDirs | Não | APK base + splits | Dados/cache de outras apps | Mostrar "desconhecido" + definições | Sim | developer.android.com/reference/android/content/pm/ApplicationInfo | PENDING |
+| Abrir definições de armazenamento do sistema | 24 | 36 | Nenhuma | Settings.ACTION_INTERNAL_STORAGE_SETTINGS (26+) / ACTION_SETTINGS | Não | Página oficial do SO | Nenhum dado direto | Mensagem explicativa | Sim | developer.android.com/reference/android/provider/Settings | PENDING |
 | Abrir definições de armazenamento da app | 24 | 36 | Nenhuma | ACTION_APPLICATION_DETAILS_SETTINGS | Não | Página oficial do SO | Nenhum dado direto | Mensagem explicativa | Sim | developer.android.com | PENDING |
 | MANAGE_EXTERNAL_STORAGE | 30 | 36 | Permissão especial | Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION | Sim (utilizador concede) | Amplo (sujeito a restrições fabricantes) | Diretórios privados de outras apps | Variante sem a permissão | Só se justificada à Play | developer.android.com/training/data-storage/manage-all-files | PENDING |
 | WhatsApp media | 24 | 36 | READ_MEDIA_* | MediaStore / caminho candidato | Não | Media indexado acessível (20 itens na API 33) | Bases de dados privadas, conversas cifradas | SAF / seletor do utilizador | Sim | (candidato de descoberta, validado parcialmente) | PENDING (agrupamento por pastas, miniaturas e trash) |
@@ -30,3 +34,15 @@ Resultado em device físico: **PENDING** — nenhum dispositivo físico conectad
 - `flutter analyze`: sem erros/avisos (apenas infos). `flutter test`: passa.
 - **PENDING_DEVICE_VALIDATION:** diálogo de trash real, agrupamento de pastas
   do WhatsApp, miniaturas e listagem SAF recursiva no dispositivo.
+
+## Estado do change 06 (2026-11-27)
+- Implementado e compilado: listagem de apps com lançador via `<queries>` (sem
+  `QUERY_ALL_PACKAGES`), tamanho do APK (base + splits), cache/dados internos/APK
+  da própria LIVRE, limpeza apenas da cache da própria app, atalhos para
+  definições oficiais (app, Chrome, armazenamento do sistema).
+- **Sem `PACKAGE_USAGE_STATS`**: dados/cache de outras apps não são mostrados;
+  a UI explica a limitação e não inventa métricas.
+- `flutter analyze`: sem erros/avisos. `flutter test`: passa (13 testes). APK
+  debug: sucesso.
+- **PENDING_DEVICE_VALIDATION**: listagem de apps, tamanho do APK, limpeza da
+  cache da própria LIVRE e abertura das definições no dispositivo.

@@ -63,6 +63,21 @@ class AppStorageStats(private val context: Context, private val activity: Activi
         openAppStorageSettings("com.android.chrome")
     }
 
+    /** Abre as definições de armazenamento do Android (página oficial do SO). */
+    fun openSystemStorageSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        } else {
+            Intent(android.provider.Settings.ACTION_SETTINGS)
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Definições de armazenamento indisponíveis: ${e.message}")
+            activity.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+        }
+    }
+
     private fun getAppLabel(packageName: String): String? {
         return try {
             context.packageManager.getApplicationLabel(

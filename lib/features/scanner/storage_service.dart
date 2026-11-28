@@ -234,6 +234,65 @@ class StorageService {
     }
   }
 
+  /// Abre as definições de armazenamento do Android.
+  static Future<void> openSystemStorageSettings() async {
+    try {
+      await _channel.invokeMethod('openSystemStorageSettings');
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao abrir definições do sistema', e.code);
+    }
+  }
+
+  /// Lista aplicações com lançador visíveis para a app (sem QUERY_ALL_PACKAGES).
+  static Future<List<Map<String, dynamic>>> listInstalledApps({
+    bool includeSystem = false,
+    int limit = 200,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod('listInstalledApps', {
+        'includeSystem': includeSystem,
+        'limit': limit,
+      });
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao listar aplicações', e.code);
+    }
+  }
+
+  /// Verifica se um pacote está instalado/visível.
+  static Future<bool> isPackageInstalled(String packageName) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'isPackageInstalled',
+        {'packageName': packageName},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Estatísticas da própria app (cache, dados internos, APK).
+  static Future<Map<String, dynamic>> getOwnStorageInfo() async {
+    try {
+      final result = await _channel.invokeMethod('getOwnStorageInfo');
+      return _toStringMap(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao obter armazenamento da app', e.code);
+    }
+  }
+
+  /// Limpa apenas a cache da própria LIVRE.
+  /// Devolve `{freedBytes, cacheBytes, externalCacheBytes, filesBytes, apkBytes}`.
+  static Future<Map<String, dynamic>> clearOwnCache() async {
+    try {
+      final result = await _channel.invokeMethod('clearOwnCache');
+      return _toStringMap(result);
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao limpar cache da app', e.code);
+    }
+  }
+
   /// Verifica se MANAGE_EXTERNAL_STORAGE está concedido.
   static Future<bool> isManageExternalStorageGranted() async {
     try {

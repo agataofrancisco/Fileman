@@ -61,14 +61,37 @@
   passa (inclui testes de regressão do agrupamento de pastas), APK debug
   construído. **PENDING_DEVICE_VALIDATION** para todos os itens acima.
 
+### 7. Change 06 — aplicações e cache (implementado, PENDING device)
+- **Listagem de apps com lançador** via `PackageManager.queryIntentActivities`
+  (`ACTION_MAIN`/`CATEGORY_LAUNCHER`), sem `QUERY_ALL_PACKAGES`. A visibilidade
+  é declarada no manifesto com `<queries>` para o intent de lançador.
+- **Tamanho do APK** por app via `ApplicationInfo.publicSourceDir` +
+  `splitPublicSourceDirs` (base + splits). Não inclui dados/cache.
+- **Cache da própria LIVRE**: `OwnStorageInventory` mede `cacheDir`,
+  `externalCacheDir`, `filesDir` e o APK; `clearOwnCache` apaga apenas os
+  conteúdos das duas pastas de cache, nunca dados internos/preferências.
+- **Atalhos oficiais**: `ACTION_APPLICATION_DETAILS_SETTINGS` por app,
+  `ACTION_INTERNAL_STORAGE_SETTINGS` (API 26+) com fallback para
+  `ACTION_SETTINGS`, e página do Chrome quando instalado.
+- **Sem métricas inventadas**: dados/cache de outras apps continuam
+  inacessíveis sem `PACKAGE_USAGE_STATS` (não solicitada). A UI mostra APK +
+  atalho para o SO e explica a limitação.
+- **Estado:** `flutter analyze` sem erros/avisos, `flutter test` passa (inclui
+  testes dos modelos de apps/cache), APK debug construído.
+  **PENDING_DEVICE_VALIDATION** para a listagem de apps, tamanho de APK e
+  limpeza da cache da própria app.
+
 ## Lacunas / itens pendentes
 - O diálogo de `createTrashRequest`/`createDeleteRequest` está implementado,
   mas ainda não foi confirmado visualmente em dispositivo (Android 11+).
 - A leitura exata de `StorageStatsManager.queryStatsForPackage` requer `PACKAGE_USAGE_STATS` (permissão especial não solicitada por princípio de least privilege); fallback para `openAppStorageSettings` está implementado.
 - O change 07 (cleanup-selection-and-reporting) continua responsável pelo
   histórico/relatório da limpeza; o pedido ao sistema já é feito no change 05.
+- A LIVRE não pede `PACKAGE_USAGE_STATS` nem `QUERY_ALL_PACKAGES`. Por isso não
+  mostra dados/cache de outras apps; mostra o APK e atalhos para as definições
+  oficiais do Android (change 06).
 - O dispositivo `112111543J002747` está desconectado; toda a validação física
-  do change 05 está marcada `PENDING_DEVICE_VALIDATION`.
+  dos changes 05 e 06 está marcada `PENDING_DEVICE_VALIDATION`.
 
 ## Dispositivo físico
 - **Validado em dispositivo real:** SIM (não é emulador).

@@ -8,6 +8,7 @@ import '../../features/explorer/explorer_screen.dart';
 import '../../features/duplicates/duplicates_screen.dart';
 import '../../features/large_files/large_files_screen.dart';
 import '../../features/whatsapp/whatsapp_screen.dart';
+import '../../features/apps/apps_screen.dart';
 
 /// Definição das rotas da aplicação LIVRE.
 ///
@@ -75,7 +76,7 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/apps',
-      builder: (context, state) => const _PlaceholderScreen('Aplicações e cache'),
+      builder: (context, state) => const AppsScreen(),
     ),
     GoRoute(
       path: '/classification',

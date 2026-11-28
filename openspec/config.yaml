@@ -50,9 +50,10 @@ capabilities_to_verify:
   - MediaStore listagem e metadados (API 34/35/36)
   - MediaStore.createTrashRequest
   - SAF ACTION_OPEN_DOCUMENT_TREE
-  - StorageStatsManager / PACKAGE_USAGE_STATS
-  - StorageManager.ACTION_CLEAR_APP_CACHE
-  - WhatsApp media acessível (candidato, não garantido)
+  - StorageStatsManager / PACKAGE_USAGE_STATS (não solicitada; fallback APK + definições)
+  - StorageManager.ACTION_CLEAR_APP_CACHE (não disponível a apps normais; fallback definições)
+  - Package visibility via <queries> (MAIN/LAUNCHER)
+  - WhatsApp media acessível (validado parcialmente: 20 itens na API 33)
   - Chrome storage settings intent
 
 changes:
@@ -77,7 +78,9 @@ changes:
     gate: "device_validation_recommended"
     notes: "MediaStore + SAF, pastas por tamanho, filtros, seleção e diálogo de lixo do sistema. PENDING_DEVICE_VALIDATION."
   - id: "06-app-storage-and-cache"
-    status: "pending"
+    status: "done"
+    gate: "device_validation_recommended"
+    notes: "Apps com lançador via <queries> (sem QUERY_ALL_PACKAGES), tamanho de APK, cache/dados da própria LIVRE, limpeza só da cache própria e atalhos para definições oficiais. Sem PACKAGE_USAGE_STATS. PENDING_DEVICE_VALIDATION."
   - id: "07-cleanup-selection-and-reporting"
     status: "pending"
   - id: "08-local-ocr-and-document-taxonomy"

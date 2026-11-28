@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ao.libre.fileman/backend/jev-gateway/internal/auth"
+	"ao.libre.fileman/backend/jev-gateway/internal/consent"
 	"ao.libre.fileman/backend/jev-gateway/internal/handlers"
 	"ao.libre.fileman/backend/jev-gateway/internal/models"
 	"ao.libre.fileman/backend/jev-gateway/internal/ratelimit"
@@ -33,12 +34,15 @@ func main() {
 	}
 
 	store := auth.NewMemoryStore(jwtSecret)
+	consentStore := consent.NewStore()
 	limiter := ratelimit.NewTokenBucket(rateLimitConfig())
-	svc := handlers.NewGatewayService(jevAPIKey, store, limiter, logger)
+	svc := handlers.NewGatewayService(jevAPIKey, store, consentStore, limiter, logger)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", healthHandler)
 	mux.HandleFunc("/v1/session", svc.CreateSession)
+	mux.HandleFunc("/v1/consent", svc.Consent)
+	mux.HandleFunc("/v1/budget", svc.Budget)
 	mux.HandleFunc("/v1/classify", svc.Classify)
 
 	addr := os.Getenv("LISTEN_ADDR")

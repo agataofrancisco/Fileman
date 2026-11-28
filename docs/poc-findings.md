@@ -109,6 +109,18 @@
 - **Estado:** `flutter analyze` sem erros/avisos, `flutter test` passa (25
   testes), APK debug construído. **PENDING_DEVICE_VALIDATION**.
 
+### 10. Change 09 — cliente Jev/TypeSafe (beta), consentimento e orçamento (implementado, PENDING device)
+- Backend Go: `CreateSession` devolve JWT assinado; `/v1/consent` e `/v1/budget`;
+  `/v1/classify` valida sessão, consentimento, rate-limit e orçamento e encaminha
+  para a Jev apenas com consentimento explícito; fallback local por regras sem
+  consentimento. Chave API do Jev apenas no backend.
+- Flutter: `JevClient`/`JevService` com feature flag desligada por defeito,
+  sessão JWT, consentimento, orçamento e `classifyDocument` com graceful
+  fallback para local. Ecrã `/classification` com switch Jev (beta), seletor de
+  consentimento, orçamento e resultado. Sem chaves de API no cliente.
+- `go build`/`go vet` OK; `flutter analyze` sem erros/avisos; `flutter test`
+  passa (25 testes); APK debug construído. **PENDING_DEVICE_VALIDATION**.
+
 ## Lacunas / itens pendentes
 - O diálogo de `createTrashRequest`/`createDeleteRequest` está implementado,
   mas ainda não foi confirmado visualmente em dispositivo (Android 11+).
@@ -119,7 +131,7 @@
   mostra dados/cache de outras apps; mostra o APK e atalhos para as definições
   oficiais do Android (change 06).
 - O dispositivo `112111543J002747` está desconectado; toda a validação física
-  dos changes 05 a 08 está marcada `PENDING_DEVICE_VALIDATION`.
+  dos changes 05 a 09 está marcada `PENDING_DEVICE_VALIDATION`.
 
 ## Dispositivo físico
 - **Validado em dispositivo real:** SIM (não é emulador).

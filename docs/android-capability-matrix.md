@@ -26,6 +26,7 @@ Colunas: Função | Android min | Android target | Permissão | API | Confirmaç
 | Relatório/histórico de limpeza (sessão) | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Operações desta sessão | Histórico permanente | Relatório é só da sessão (perdido ao reiniciar) | Sim | (interno da app) | PENDING |
 | Fila de revisão pré-limpeza | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Itens selecionados em espera | Itens de outras sessões | Fila é só da sessão | Sim | (interno da app) | PENDING |
 | OCR local (texto de documentos) | 24 | 36 | Nenhuma | ML Kit Text Recognition + cópia nativa content:// → temp file | Não | Imagens/documentos acessíveis via MediaStore | Ficheiros fora do MediaStore | Mostrar "não reconhecido" | Sim | ML Kit local, modelo pode baixar uma vez | PENDING |
+| Classificação comercial Jev/TypeSafe (beta) | 24 | 36 | Nenhuma (JWT de sessão) | gateway Go + API oficial TypeSafe/Jev | Sim (opt-in + consentimento) | Imagem/texto OCR com consentimento | Sem consentimento, sem conta obrigatória | Classificação local por regras (fallback) | Sim (justificar uso comercial) | backend/jev-gateway | PENDING |
 
 Versões cobertas na matriz: Android 11 (API 30), 13 (API 33), 14 (API 34), 15 (API 35), 16 (API 36).
 Resultado em device físico: **PENDING** — nenhum dispositivo físico conectado neste ambiente.
@@ -61,3 +62,29 @@ Resultado em device físico: **PENDING** — nenhum dispositivo físico conectad
   debug: sucesso.
 - **PENDING_DEVICE_VALIDATION**: fila de revisão, diálogo único do sistema,
   relatório de operações e registo do WhatsApp no dispositivo.
+
+## Estado do change 08 (2026-11-27)
+- Implementado e compilado: OCR local via ML Kit Text Recognition (google_ml_kit)
+  com cópia nativa content:// → ficheiro temporário; taxonomia de documentos por
+  regras determinísticas (fatura, recibo, contrato, identificação, extrato,
+  outro); ecrã `/classification` com OCR + classificação local.
+- O modelo ML Kit pode ser descarregado na primeira utilização (ligação pontual).
+- `flutter analyze`: sem erros/avisos. `flutter test`: passa (25 testes). APK
+  debug: sucesso.
+- **PENDING_DEVICE_VALIDATION**: OCR real de documento imagem e download do
+  modelo ML Kit no dispositivo.
+
+## Estado do change 09 (2026-11-27)
+- Implementado e compilado: backend Go com `CreateSession` a devolver JWT,
+  endpoints `/v1/consent` e `/v1/budget`, `/v1/classify` com consentimento e
+  orçamento por sessão. Cliente Flutter (`JevClient`/`JevService`) com feature
+  flag desligada por defeito, consentimento explícito e graceful fallback para
+  local. Ecrã `/classification` com switch Jev (beta), seletor de consentimento,
+  orçamento e resultado. Sem chaves de API no cliente; `deleteAuthorized=false`.
+- Backend Go: `go build` e `go vet` OK.
+- `flutter analyze`: sem erros/avisos. `flutter test`: passa (25 testes). APK
+  debug: sucesso.
+- **PENDING_DEVICE_VALIDATION**: gateway não está a correr neste ambiente;
+  classificação Jev cai para fallback local sem rede; testar com gateway real
+  e dispositivo físico.
+

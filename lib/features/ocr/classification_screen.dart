@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:livre/features/ocr/document_taxonomy.dart';
 import 'package:livre/features/ocr/ocr_service.dart';
+import 'package:livre/features/jev/jev_models.dart';
+import 'package:livre/features/jev/jev_service.dart';
 
 /// Ecrã de extração de texto (OCR local) e classificação de documentos.
 ///
@@ -33,8 +35,12 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   DocumentClassification? _classification;
   bool _ocrInFlight = false;
   bool _classifying = false;
+  bool _jevInFlight = false;
   String? _error;
   String? _info;
+  final _jevService = jevService;
+  JevClassifyResponse? _jevResult;
+  JevConsentScope _jevConsentScope = JevConsentScope.none;
 
   @override
   void dispose() {
@@ -88,6 +94,59 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     });
   }
 
+  Future<void> _toggleJevEnabled(bool value) async {
+    await _jevService.setEnabled(value);
+    if (!value || !mounted) return;
+    setState(() {
+      if (!value) {
+        _jevResult = null;
+        _jevConsentScope = JevConsentScope.none;
+      }
+    });
+  }
+
+  Future<void> _classifyJev() async {
+    if (_extractedText.isEmpty) {
+      setState(() => _error = 'Extraia o texto antes de classificar via Jev.');
+      return;
+    }
+    await _jevService.grantConsent(JevConsentScope.ocr);
+    if (!mounted) return;
+    setState(() {
+      _jevConsentScope = JevConsentScope.ocr;
+      _jevInFlight = true;
+      _error = null;
+    });
+    try {
+      final result = await _jevService.classifyDocument(
+        fileRef: _uriController.text.trim().isEmpty
+            ? 'ocr-local'
+            : _uriController.text.trim(),
+        mime: 'image/jpeg',
+        sizeBytes: 0,
+        modifiedAt: null,
+        sourceKind: null,
+        ocrText: _extractedText,
+        sendImage: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _jevResult = result;
+        _jevInFlight = false;
+      });
+      if (result == null) {
+        setState(() => _error =
+            'A classificação via Jev não está disponível (verifique o gateway, o orçamento e o consentimento).');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _jevInFlight = false;
+        _error = 'Erro na classificação Jev: $e';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -95,7 +154,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
         title: const Text('OCR local e classificação'),
         backgroundColor: const Color(0xFF0B0F19),
       ),
-      body: _ocrInFlight || _classifying
+      body: _ocrInFlight || _classifying || _jevInFlight
           ? const Center(child: CircularProgressIndicator())
           : Padding(
               padding: const EdgeInsets.all(16),
@@ -109,6 +168,8 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                   if (_info != null) _buildInfo(_info!),
                   if (_extractedText.isNotEmpty) _buildTextPreview(),
                   if (_classification != null) _buildClassification(),
+                  const SizedBox(height: 16),
+                  _buildJevSection(),
                   const SizedBox(height: 16),
                   _buildNotes(),
                 ],
@@ -299,6 +360,177 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJevSection() {
+    return Card(
+      margin: const EdgeInsets.only(top: 16),
+      color: const Color(0xFF151B2A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: const Color(0xFF1E293B)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.smart_toy, color: Color(0xFFF59E0B), size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Classificação comercial Jev/TypeSafe',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                      const Text(
+                        'Beta · opt-in · visão experimental · sem conta obrigatória',
+                        style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: _jevService.jevEnabled,
+                  onChanged: _toggleJevEnabled,
+                  activeColor: const Color(0xFF8B5CF6),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_jevService.jevEnabled) ...[
+              _buildJevBudget(),
+              const SizedBox(height: 10),
+              _buildJevConsentSelector(),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _jevInFlight || _extractedText.isEmpty ? null : _classifyJev,
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Classificar via Jev/TypeSafe'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF59E0B),
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+              ),
+              if (_jevResult != null) _buildJevResult(),
+            ] else
+              const Text(
+                'Ative o interruptor para usar a classificação comercial Jev/TypeSafe (beta). '
+                'Não envia imagens nem texto sem o seu consentimento explícito.',
+                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJevBudget() {
+    final b = _jevService;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F1523),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF1E293B)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.account_balance_wallet, size: 16, color: Color(0xFF94A3B8)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Orçamento da sessão',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                Text('${b.spentCents} cêntimos / ${b.limitCents} cêntimos',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              ],
+            ),
+          ),
+          if (b.budgetExceeded)
+            const Text('Esgotado',
+                style: TextStyle(color: Color(0xFFEF4444), fontSize: 11, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJevConsentSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Consentimento', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            _consentChip('Nenhum', JevConsentScope.none),
+            const SizedBox(width: 8),
+            _consentChip('Texto OCR', JevConsentScope.ocr),
+            const SizedBox(width: 8),
+            _consentChip('Imagem', JevConsentScope.image),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _consentChip(String label, JevConsentScope scope) {
+    final selected = _jevConsentScope == scope;
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => _selectConsent(scope),
+    );
+  }
+
+  Future<void> _selectConsent(JevConsentScope scope) async {
+    await _jevService.grantConsent(scope);
+    if (!mounted) return;
+    setState(() => _jevConsentScope = scope);
+  }
+
+  Widget _buildJevResult() {
+    final r = _jevResult!;
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      color: const Color(0xFF151B2A),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Resultado Jev/TypeSafe',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 6),
+            Text('${r.category}${r.subcategory != null ? ' • ${r.subcategory!}' : ''}',
+                style: const TextStyle(color: Colors.white, fontSize: 16)),
+            const SizedBox(height: 4),
+            Text(
+              'Confiança: ${(r.confidence ?? 0) * 100}%  •  Modelo: ${r.modelId}  •  Sensível: ${r.sensitive ? 'sim' : 'não'}',
+              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+            ),
+            if (r.reasonCodes.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('Razões: ${r.reasonCodes.join(', ')}',
+                  style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+            ],
+            const SizedBox(height: 6),
+            Text('Nunca autoriza eliminação (deleteAuthorized = false).',
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
           ],
         ),
       ),

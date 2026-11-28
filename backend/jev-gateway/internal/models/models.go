@@ -6,14 +6,16 @@ type HealthResponse struct {
 }
 
 // SessionResponse resposta da criação de sessão anónima.
+// O campo Token é um JWT assinado (contém o sid da sessão e expiração), não um
+// identificador bruto. A chave de assinatura fica apenas no gateway.
 type SessionResponse struct {
-	SessionID string `json:"sessionId"`
+	Token    string `json:"token"`
 	ExpiresAt string `json:"expiresAt"`
 }
 
 // ClassifyRequest requisição do cliente para classificação (sanitizada).
 type ClassifyRequest struct {
-	SessionID   string `json:"sessionId"`
+	SessionToken string `json:"sessionToken"` // JWT de sessão
 	FileRef     string `json:"fileRef"`       // ID opaco local, nunca caminho real
 	Mime        string `json:"mime"`
 	SizeBytes   int64  `json:"sizeBytes"`
@@ -21,6 +23,15 @@ type ClassifyRequest struct {
 	SourceKind  string `json:"sourceKind"`    // ex.: whatsapp_media
 	OCRText     string `json:"ocrText,omitempty"` // apenas com consentimento
 	SendImage   bool   `json:"sendImage"`      // opt-in explícito de envio de imagem
+}
+
+// BudgetResponse devolve o estado do orçamento de uma sessão.
+type BudgetResponse struct {
+	SessionID    string `json:"sessionId"`
+	SpentCents   int    `json:"spentCents"`
+	LimitCents   int    `json:"limitCents"`
+	RemainingCents int  `json:"remainingCents"`
+	Exceeded     bool   `json:"exceeded"`
 }
 
 // ClassifyResponse resposta normalizada devolvida ao cliente.

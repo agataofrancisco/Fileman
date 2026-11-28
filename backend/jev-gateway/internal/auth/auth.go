@@ -93,3 +93,13 @@ func ValidateJWT(tokenString string, secret []byte) (string, error) {
 	}
 	return sessionID, nil
 }
+
+// IssueJWT assina um JWT de sessão contendo apenas o sid e a expiração.
+func IssueJWT(sessionID string, expiresAt time.Time, secret []byte) (string, error) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sid":  sessionID,
+		"exp":  expiresAt.Unix(),
+		"iat":  time.Now().Unix(),
+	})
+	return token.SignedString(secret)
+}

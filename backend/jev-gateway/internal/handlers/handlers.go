@@ -3,42 +3,59 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"ao.libre.fileman/backend/jev-gateway/internal/auth"
+	"ao.libre.fileman/backend/jev-gateway/internal/consent"
 	"ao.libre.fileman/backend/jev-gateway/internal/models"
 	"ao.libre.fileman/backend/jev-gateway/internal/ratelimit"
 )
 
-// GatewayService orquestra sessões, rate limit e encaminhamento para Jev/TypeSafe.
+var errMissingToken = errors.New("token de sessão em falta")
+
+// GatewayService orquestra sessões, consentimento, orçamento, rate-limit e
+// encaminhamento para Jev/TypeSafe.
 type GatewayService struct {
-	jevAPIKey   string
-	store       auth.Store
-	limiter     *ratelimit.TokenBucket
-	logger      *slog.Logger
-	httpClient  *http.Client
-	jevEndpoint string
-	jwtSecret   []byte
+	jevAPIKey        string
+	store            auth.Store
+	consentStore     *consent.Store
+	limiter          *ratelimit.TokenBucket
+	logger           *slog.Logger
+	httpClient       *http.Client
+	jevEndpoint      string
+	jwtSecret        []byte
+	budgetMu         sync.Mutex
+	spentCents       map[string]int
+	budgetLimitCents int
+	classifyCostCents int
 }
 
 // NewGatewayService cria uma instância do serviço gateway.
-func NewGatewayService(jevAPIKey string, store auth.Store, limiter *ratelimit.TokenBucket, logger *slog.Logger) *GatewayService {
+func NewGatewayService(jevAPIKey string, store auth.Store, consentStore *consent.Store, limiter *ratelimit.TokenBucket, logger *slog.Logger) *GatewayService {
 	return &GatewayService{
-		jevAPIKey:   jevAPIKey,
-		store:       store,
-		limiter:     limiter,
-		logger:      logger,
-		httpClient:  &http.Client{Timeout: 30 * time.Second},
-		jevEndpoint: getEnv("JEV_API_ENDPOINT", "https://api.typesafe.ai/v1/classify"), // verificar documento oficial TypeSafe
-		jwtSecret:   []byte(getEnv("JEV_GATEWAY_JWT_SECRET", "")),
+		jevAPIKey:        jevAPIKey,
+		store:            store,
+		consentStore:     consentStore,
+		limiter:          limiter,
+		logger:           logger,
+		httpClient:       &http.Client{Timeout: 30 * time.Second},
+		jevEndpoint:      getEnv("JEV_API_ENDPOINT", "https://api.typesafe.ai/v1/classify"),
+		jwtSecret:        []byte(getEnv("JEV_GATEWAY_JWT_SECRET", "")),
+		spentCents:       make(map[string]int),
+		budgetLimitCents: getEnvInt("JEV_BUDGET_LIMIT_CENTS", 200),
+		classifyCostCents: getEnvInt("JEV_CLASSIFY_COST_CENTS", 5),
 	}
 }
 
-// CreateSession cria uma sessão anónima sem exigir conta.
+// CreateSession cria uma sessão anónima e devolve um JWT assinado (sid + exp).
 func (s *GatewayService) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método não permitido", http.StatusMethodNotAllowed)
@@ -50,16 +67,83 @@ func (s *GatewayService) CreateSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "erro interno", http.StatusInternalServerError)
 		return
 	}
+	token, err := auth.IssueJWT(session.ID, session.ExpiresAt, s.jwtSecret)
+	if err != nil {
+		s.logger.Error("falha ao assinar JWT", "err", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(models.SessionResponse{
-		SessionID: session.ID,
+		Token:     token,
 		ExpiresAt: session.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 }
 
-// Classify recebe requisição de classificação do cliente, valida sessão/rate-limit
-// e encaminha (ou não) para a API oficial TypeSafe/Jev.
+// Consent regista ou revoga o consentimento da sessão para envio ao Jev.
+// Corpo: { "sessionToken": "<JWT>", "scope": "none|ocr|image" }.
+func (s *GatewayService) Consent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "método não permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	sessionID, err := s.sessionIDFromRequest(r)
+	if err != nil {
+		http.Error(w, errMissingToken.Error(), http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "corpo inválido", http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+	var payload struct {
+		Scope string `json:"scope"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		http.Error(w, "payload inválido", http.StatusBadRequest)
+		return
+	}
+	s.consentStore.Grant(sessionID, payload.Scope)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"sessionId": sessionID,
+		"scope":     s.consentStore.Scope(sessionID),
+		"granted":   "true",
+	})
+}
+
+// Budget devolve o estado do orçamento da sessão.
+// Requer Authorization: Bearer <JWT> ou query ?sessionToken=<JWT>.
+func (s *GatewayService) Budget(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "método não permitido", http.StatusMethodNotAllowed)
+		return
+	}
+	sessionID, err := s.sessionIDFromRequest(r)
+	if err != nil {
+		http.Error(w, errMissingToken.Error(), http.StatusUnauthorized)
+		return
+	}
+	s.budgetMu.Lock()
+	spent := s.spentCents[sessionID]
+	s.budgetMu.Unlock()
+	remaining := s.budgetLimitCents - spent
+	if remaining < 0 {
+		remaining = 0
+	}
+	writeJSON(w, http.StatusOK, models.BudgetResponse{
+		SessionID:       sessionID,
+		SpentCents:      spent,
+		LimitCents:      s.budgetLimitCents,
+		RemainingCents:  remaining,
+		Exceeded:        spent >= s.budgetLimitCents,
+	})
+}
+
+// Classify recebe requisição de classificação do cliente, valida sessão,
+// consentimento, rate-limit e orçamento e encaminha (ou não) para a Jev/TypeSafe.
 func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método não permitido", http.StatusMethodNotAllowed)
@@ -79,25 +163,22 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Valida sessão JWT (apenas sid, sem dados pessoais)
-	if _, err := auth.ValidateJWT(req.SessionID, s.jwtSecret); err != nil {
+	sessionID, err := auth.ValidateJWT(req.SessionToken, s.jwtSecret)
+	if err != nil {
 		http.Error(w, "sessão inválida", http.StatusUnauthorized)
 		return
 	}
 
-	// Rate limit por sessão
-	if !s.limiter.Allow(req.SessionID) {
+	// Rate limit por sessão.
+	if !s.limiter.Allow(sessionID) {
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "limite de requisições excedido", http.StatusTooManyRequests)
 		return
+
 	}
 
-	if !s.limiter.GlobalCostOK() {
-		http.Error(w, "orçamento global esgotado", http.StatusServiceUnavailable)
-		return
-	}
-
-	// Sem imagem nem OCR autorizado => classificação local (fallback de regras, não outro LLM)
+	// Sem imagem nem texto OCR autorizado => classificação local (regras, não outro LLM).
+	// Não requer consentimento nem consome orçamento.
 	if !req.SendImage && req.OCRText == "" {
 		writeJSON(w, http.StatusOK, models.ClassifyResponse{
 			FileRef:          req.FileRef,
@@ -112,6 +193,26 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Consentimento explícito necessário para enviar ao fornecedor comercial.
+	if req.SendImage && !s.consentStore.Allowed(sessionID, consent.ScopeImage) {
+		http.Error(w, "consentimento necessario para enviar imagem", http.StatusForbidden)
+		return
+	}
+	if req.OCRText != "" && !s.consentStore.Allowed(sessionID, consent.ScopeOCR) {
+		http.Error(w, "consentimento necessario para enviar texto OCR", http.StatusForbidden)
+		return
+	}
+
+	// Orçamento por sessão.
+	s.budgetMu.Lock()
+	spent := s.spentCents[sessionID]
+	if spent+s.classifyCostCents > s.budgetLimitCents {
+		s.budgetMu.Unlock()
+		http.Error(w, "orcamento da sessao esgotado", http.StatusTooManyRequests)
+		return
+	}
+	s.budgetMu.Unlock()
+
 	// Encaminhar para Jev/TypeSafe apenas com consentimento explícito.
 	// A chave da API nunca sai deste gateway.
 	jeVReq := models.JevClassifyRequest{
@@ -124,14 +225,14 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 
 	jeVBody, err := json.Marshal(jeVReq)
 	if err != nil {
-		s.logger.Error("falha ao montar requisição Jev", "err", err)
+		s.logger.Error("falha ao montar requisicao Jev", "err", err)
 		http.Error(w, "erro interno", http.StatusInternalServerError)
 		return
 	}
 
 	httpReq, err := http.NewRequest(http.MethodPost, s.jevEndpoint, bytes.NewReader(jeVBody))
 	if err != nil {
-		s.logger.Error("falha ao montar requisição HTTP", "err", err)
+		s.logger.Error("falha ao montar requisicao HTTP", "err", err)
 		http.Error(w, "erro interno", http.StatusInternalServerError)
 		return
 	}
@@ -143,7 +244,7 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.httpClient.Do(httpReq)
 	if err != nil {
-		// Falha de IA não bloqueia o cliente; devolve unknown localmente
+		// Falha de IA nao bloqueia o cliente; devolve unknown localmente
 		s.logger.Error("fornecedor Jev indisponível", "err", err)
 		writeJSON(w, http.StatusOK, models.ClassifyResponse{
 			FileRef:          req.FileRef,
@@ -165,7 +266,7 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error("resposta não-OK do Jev", "status", resp.StatusCode)
+		s.logger.Error("resposta nao-OK do Jev", "status", resp.StatusCode)
 		writeJSON(w, http.StatusOK, models.ClassifyResponse{
 			FileRef:          req.FileRef,
 			Status:           "failed",
@@ -195,6 +296,11 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Consome orçamento apenas em chamada bem-sucedida ao fornecedor.
+	s.budgetMu.Lock()
+	s.spentCents[sessionID] = spent + s.classifyCostCents
+	s.budgetMu.Unlock()
+
 	writeJSON(w, http.StatusOK, models.ClassifyResponse{
 		FileRef:          req.FileRef,
 		Status:           jevResp.Status,
@@ -210,6 +316,23 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *GatewayService) sessionIDFromRequest(r *http.Request) (string, error) {
+	token := ""
+	if authHeader := r.Header.Get("Authorization"); authHeader != "" {
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			token = parts[1]
+		}
+	}
+	if token == "" {
+		token = r.URL.Query().Get("sessionToken")
+	}
+	if token == "" {
+		return "", errMissingToken
+	}
+	return auth.ValidateJWT(token, s.jwtSecret)
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -219,6 +342,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func getEnvInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return fallback
 }

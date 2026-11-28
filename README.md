@@ -18,10 +18,11 @@ Implementação incremental em curso. Concluídos: change 00 (fundação/OpenSpe
 01 (PoC Android validada em dispositivo), 02 (permissões + índice), 03
 (dashboard + explorer), 04 (duplicados + ficheiros grandes), 05 (gestor de
 média do WhatsApp), 06 (aplicações e cache, com limpeza apenas da cache da
-própria LIVRE), 07 (fila de revisão, histórico e relatório de limpeza) e
-08 (OCR local e taxonomia de documentos). Ver `docs/` e `openspec/`.
+própria LIVRE), 07 (fila de revisão, histórico e relatório de limpeza),
+08 (OCR local e taxonomia de documentos) e 09 (cliente Jev/TypeSafe beta,
+consentimento e orçamento). Ver `docs/` e `openspec/`.
 
-> Validação física dos changes 05 a 08 marcada `PENDING_DEVICE_VALIDATION`
+> Validação física dos changes 05 a 09 marcada `PENDING_DEVICE_VALIDATION`
 > enquanto o dispositivo de teste estiver desconectado.
 
 ## Licença

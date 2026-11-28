@@ -3,6 +3,9 @@ package ao.libre.fileman.bridge
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -202,6 +205,30 @@ class StorageBridge private constructor(
                         )
                     }
                 }.start()
+            }
+            "copyUriToTempFile" -> {
+                val uriString = call.argument<String>("uri") ?: ""
+                val uri = Uri.parse(uriString)
+                if (uriString.isEmpty() || uri.scheme == null) {
+                    result.error("INVALID_URI", "URI inválida para leitura", null)
+                    return
+                }
+                try {
+                    val tempFile = File(activity.cacheDir, "ocr_${System.currentTimeMillis()}.tmp")
+                    val input = activity.contentResolver.openInputStream(uri)
+                        ?: run {
+                            result.error("NO_STREAM", "Não foi possível abrir o URI para leitura", null)
+                            return
+                        }
+                    input.use { inp ->
+                        FileOutputStream(tempFile).use { out ->
+                            inp.copyTo(out)
+                        }
+                    }
+                    result.success(tempFile.absolutePath)
+                } catch (e: Exception) {
+                    result.error("READ_FAILED", "Falha ao ler URI: ${e.message}", null)
+                }
             }
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())

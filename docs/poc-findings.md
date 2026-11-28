@@ -94,6 +94,21 @@
 - **Estado:** `flutter analyze` sem erros/avisos, `flutter test` passa (17
   testes), APK debug construído. **PENDING_DEVICE_VALIDATION**.
 
+### 9. Change 08 — OCR local e taxonomia de documentos (implementado, PENDING device)
+- `OcrService` (shared) com ML Kit Text Recognition: copia o URI de conteúdo
+  para um ficheiro temporário nativamente, reconhece texto localmente e apaga o
+  temporário.
+- `DocumentTaxonomy.classify`: regras determinísticas por palavras-chave
+  (pt-AO/inglês) — fatura, recibo, contrato, identificação, extrato bancário,
+  outro — com confiança heurística e `toClassification` (deleteAuthorized=false,
+  source=local).
+- `/classification`: URI de documento, botão OCR, pré-visualização de texto e
+  classificação sugerida, com notas honestas (modelo ML Kit pode baixar na
+  primeira utilização; classificação não usa Jev/TypeSafe).
+- Router: `/classification` de placeholder para real.
+- **Estado:** `flutter analyze` sem erros/avisos, `flutter test` passa (25
+  testes), APK debug construído. **PENDING_DEVICE_VALIDATION**.
+
 ## Lacunas / itens pendentes
 - O diálogo de `createTrashRequest`/`createDeleteRequest` está implementado,
   mas ainda não foi confirmado visualmente em dispositivo (Android 11+).
@@ -104,7 +119,7 @@
   mostra dados/cache de outras apps; mostra o APK e atalhos para as definições
   oficiais do Android (change 06).
 - O dispositivo `112111543J002747` está desconectado; toda a validação física
-  dos changes 05, 06 e 07 está marcada `PENDING_DEVICE_VALIDATION`.
+  dos changes 05 a 08 está marcada `PENDING_DEVICE_VALIDATION`.
 
 ## Dispositivo físico
 - **Validado em dispositivo real:** SIM (não é emulador).

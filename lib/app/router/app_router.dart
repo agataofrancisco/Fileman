@@ -8,6 +8,7 @@ import '../../features/explorer/explorer_screen.dart';
 import '../../features/duplicates/duplicates_screen.dart';
 import '../../features/large_files/large_files_screen.dart';
 import '../../features/whatsapp/whatsapp_screen.dart';
+import '../../features/ocr/classification_screen.dart';
 import '../../features/apps/apps_screen.dart';
 import '../../features/cleanup/review_queue_screen.dart';
 import '../../features/cleanup/cleanup_report_screen.dart';
@@ -90,7 +91,7 @@ final GoRouter livreRouter = GoRouter(
     ),
     GoRoute(
       path: '/classification',
-      builder: (context, state) => const _PlaceholderScreen('Classificação'),
+      builder: (context, state) => const ClassificationScreen(),
     ),
     GoRoute(
       path: '/review',

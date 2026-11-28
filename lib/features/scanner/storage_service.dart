@@ -293,6 +293,18 @@ class StorageService {
     }
   }
 
+  /// Copia um URI de conteúdo (MediaStore/SAF) para um ficheiro temporário na
+  /// cache da app, necessário para executar OCR local.
+  /// Devolve o caminho do ficheiro temporário ou null em caso de falha.
+  static Future<String?> copyUriToTempFile(String uri) async {
+    try {
+      final result = await _channel.invokeMethod<String>('copyUriToTempFile', {'uri': uri});
+      return result;
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao copiar URI para ficheiro temporário', e.code);
+    }
+  }
+
   /// Verifica se MANAGE_EXTERNAL_STORAGE está concedido.
   static Future<bool> isManageExternalStorageGranted() async {
     try {

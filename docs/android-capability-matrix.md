@@ -25,6 +25,7 @@ Colunas: Função | Android min | Android target | Permissão | API | Confirmaç
 | WhatsApp media | 24 | 36 | READ_MEDIA_* | MediaStore / caminho candidato | Não | Media indexado acessível (20 itens na API 33) | Bases de dados privadas, conversas cifradas | SAF / seletor do utilizador | Sim | (candidato de descoberta, validado parcialmente) | PENDING (agrupamento por pastas, miniaturas e trash) |
 | Relatório/histórico de limpeza (sessão) | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Operações desta sessão | Histórico permanente | Relatório é só da sessão (perdido ao reiniciar) | Sim | (interno da app) | PENDING |
 | Fila de revisão pré-limpeza | 24 | 36 | Nenhuma | Memória da app (CleanupReportStore) | Não | Itens selecionados em espera | Itens de outras sessões | Fila é só da sessão | Sim | (interno da app) | PENDING |
+| OCR local (texto de documentos) | 24 | 36 | Nenhuma | ML Kit Text Recognition + cópia nativa content:// → temp file | Não | Imagens/documentos acessíveis via MediaStore | Ficheiros fora do MediaStore | Mostrar "não reconhecido" | Sim | ML Kit local, modelo pode baixar uma vez | PENDING |
 
 Versões cobertas na matriz: Android 11 (API 30), 13 (API 33), 14 (API 34), 15 (API 35), 16 (API 36).
 Resultado em device físico: **PENDING** — nenhum dispositivo físico conectado neste ambiente.

@@ -1,13 +1,14 @@
-/// Localizações pt-AO — microcopy da aplicação LIVRE.
+/// Localizações pt-AO — microcopy da aplicação Espaceiro.
 ///
 /// Não usar promessas enganosas como "todos os ficheiros" ou
 /// "cache privada eliminada".
 const Map<String, String> kPtAoStrings = {
-  'app.title': 'LIVRE',
+  'app.title': 'Espaceiro',
   'app.tagline': 'Descobre o que ocupa espaço e decide o que manter.',
   'onboarding.cta': 'Começar',
   'dashboard.analyze': 'Analisar agora',
-  'dashboard.coverage_note': 'A app vê apenas os ficheiros a que tem acesso autorizado.',
+  'dashboard.coverage_note':
+      'A app vê apenas os ficheiros a que tem acesso autorizado.',
   'scan.title': 'Análise',
   'scan.progress': 'A processar ficheiros...',
   'scan.pause': 'Pausar',

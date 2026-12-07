@@ -38,8 +38,20 @@ class _ScannerScreenState extends State<ScannerScreen> {
         'completed': p.completed,
       };
 
+  String _phaseLabel() {
+    final phase = _lastPhase?['phase'] as String?;
+    if (phase == null) return _getStatusText();
+    if (phase == 'descoberta') return 'A descobrir fontes';
+    if (phase.startsWith('metadados_')) return 'A ler metadados';
+    if (phase.startsWith('indexado_')) return 'A indexar ficheiros';
+    if (phase.startsWith('sem_pasta_')) return 'Pasta não selecionada';
+    if (phase == 'concluido') return 'Concluído';
+    if (phase == 'cancelado') return 'Cancelado';
+    return phase;
+  }
+
   Future<void> _startScan() async {
-    await _scanner.scan(limitPerSource: 500);
+    await _scanner.scan();
   }
 
   Future<void> _togglePauseResume() async {
@@ -112,9 +124,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('Fase:', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                      Text(
-                        _lastPhase?['phase'] ?? _getStatusText(),
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      Expanded(
+                        child: Text(
+                          _phaseLabel(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ],
                   ),

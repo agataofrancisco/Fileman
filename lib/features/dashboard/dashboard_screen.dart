@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livre/features/dashboard/dashboard_service.dart';
+import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
-import 'package:livre/domain/entities/storage_usage.dart' show FileCategory, StorageUsage, VolumeSummary;
+import 'package:livre/domain/entities/storage_usage.dart'
+    show FileCategory, StorageUsage, VolumeSummary;
 
 /// Ecrã do Dashboard — panorama fiel do armazenamento acessível.
 ///
@@ -15,7 +17,8 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   final DashboardService _dashboard = DashboardService(
     StorageInventoryRepositoryImpl.shared,
   );
@@ -23,14 +26,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<VolumeSummary> _volumes = [];
   List<StorageUsage> _usage = [];
   int _indexedCount = 0;
-  double _coveragePercent = 0.0;
   bool _loading = true;
+  bool _hasMediaAccess = true;
+  bool _hasAllFilesAccess = false;
+  bool _requestingAccess = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadData();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -39,13 +56,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _dashboard.getVolumeSummaries(),
         _dashboard.getUsageByCategory(),
         _dashboard.getIndexedCount(),
-        _dashboard.getCoveragePercent(),
+        StorageService.getVolumes(),
+        StorageService.checkMediaPermissions(),
+        StorageService.isManageExternalStorageGranted(),
       ]);
+      final rawVolumes = futures[3] as List<Map<String, dynamic>>;
+      final permissionState = futures[4] as Map<String, dynamic>;
+      final volumes = rawVolumes
+          .map(
+            (volume) => VolumeSummary(
+              volumeId: volume['id'] as String? ?? 'primary',
+              displayName: volume['displayName'] as String? ?? 'Armazenamento',
+              totalBytes: (volume['totalBytes'] as num?)?.toInt() ?? 0,
+              freeBytes: (volume['freeBytes'] as num?)?.toInt() ?? 0,
+              usedBytes:
+                  ((volume['totalBytes'] as num?)?.toInt() ?? 0) -
+                  ((volume['freeBytes'] as num?)?.toInt() ?? 0),
+              percentUsed: ((volume['totalBytes'] as num?)?.toInt() ?? 0) == 0
+                  ? 0
+                  : 1 -
+                        (((volume['freeBytes'] as num?)?.toInt() ?? 0) /
+                            ((volume['totalBytes'] as num?)?.toInt() ?? 1)),
+            ),
+          )
+          .toList();
       setState(() {
-        _volumes = futures[0] as List<VolumeSummary>;
+        _volumes = volumes.isNotEmpty
+            ? volumes
+            : futures[0] as List<VolumeSummary>;
         _usage = futures[1] as List<StorageUsage>;
         _indexedCount = futures[2] as int;
-        _coveragePercent = futures[3] as double;
+        _hasAllFilesAccess = futures[5] as bool;
+        _hasMediaAccess =
+            permissionState['granted'] == true ||
+            permissionState['limited'] == true ||
+            _hasAllFilesAccess;
         _loading = false;
       });
     } catch (e) {
@@ -56,79 +101,99 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _requestMediaAccess() async {
+    setState(() => _requestingAccess = true);
+    try {
+      await StorageService.requestMediaPermissionsAndWait();
+      await _loadData();
+    } finally {
+      if (mounted) setState(() => _requestingAccess = false);
+    }
+  }
+
+  Future<void> _requestAllFilesAccess() async {
+    await StorageService.openAllFilesAccessSettings();
+  }
+
   int get _totalBytes => _usage.fold<int>(0, (sum, u) => sum + u.totalBytes);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Dashboard — LIVRE'),
+        title: const Text('Espaceiro'),
         backgroundColor: const Color(0xFF0B0F19),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadData,
-          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Panorama de armazenamento',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF8B5CF6),
+          ? _buildError()
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!_hasMediaAccess || !_hasAllFilesAccess)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              !_hasMediaAccess
+                                  ? 'Ativa o acesso para analisar os teus ficheiros.'
+                                  : 'A leitura atual só vê média indexada pelo Android.',
+                            ),
+                            const SizedBox(height: 10),
+                            if (!_hasMediaAccess)
+                              FilledButton(
+                                onPressed: _requestingAccess
+                                    ? null
+                                    : _requestMediaAccess,
+                                child: Text(
+                                  _requestingAccess
+                                      ? 'A solicitar…'
+                                      : 'Permitir acesso',
+                                ),
+                              )
+                            else if (!_hasAllFilesAccess)
+                              OutlinedButton(
+                                onPressed: _requestAllFilesAccess,
+                                child: const Text('Ativar análise completa'),
+                              ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'A LIVRE mostra apenas os ficheiros a que tem acesso autorizado. '
-                        'Os valores podem não somar ao total do sistema.',
-                        style: TextStyle(color: Color(0xFF94A3B8), height: 1.5),
-                      ),
-                      const SizedBox(height: 20),
+                    ),
 
-                      // Estado vazio: ainda não há análise
-                      if (_indexedCount == 0) ...[
-                        _buildEmptyAnalysisCard(),
-                        const SizedBox(height: 20),
-                      ],
+                  // Volumes
+                  if (_volumes.isNotEmpty) ...[
+                    _buildVolumesSection(),
+                    const SizedBox(height: 20),
+                  ],
 
-                      // Volumes
-                      if (_volumes.isNotEmpty) ...[
-                        _buildVolumesSection(),
-                        const SizedBox(height: 20),
-                      ],
+                  _buildQuickActions(),
+                  const SizedBox(height: 20),
 
-                      // Resumo
-                      _buildSummaryCard(),
-                      const SizedBox(height: 20),
+                  if (_indexedCount == 0) ...[
+                    _buildEmptyAnalysisCard(),
+                    const SizedBox(height: 20),
+                  ],
 
-                      // Cobertura
-                      _buildCoverageCard(),
-                      const SizedBox(height: 20),
+                  // Resumo
+                  _buildSummaryCard(),
+                  const SizedBox(height: 20),
 
-                      // Uso por categoria
-                      _buildUsageSection(),
-                      const SizedBox(height: 20),
-
-                      // Ações rápidas
-                      _buildQuickActions(),
-                      const SizedBox(height: 20),
-
-                      // Nota de cobertura
-                      _buildCoverageNote(),
-                    ],
-                  ),
-                ),
+                  // Uso por categoria
+                  _buildUsageSection(),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
     );
   }
 
@@ -139,8 +204,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           const Icon(Icons.error_outline, size: 64, color: Color(0xFFEF4444)),
           const SizedBox(height: 16),
-          Text('Erro ao carregar dashboard: $_error',
-              style: const TextStyle(color: Color(0xFFEF4444))),
+          Text(
+            'Erro ao carregar dashboard: $_error',
+            style: const TextStyle(color: Color(0xFFEF4444)),
+          ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _loadData,
@@ -172,9 +239,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Execute a análise para ver os ficheiros a que a LIVRE tem acesso. '
+              'Execute a análise para ver os ficheiros a que a Espaceiro tem acesso. '
               'Os resultados são parciais e refletem apenas as permissões concedidas.',
-              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+              style: TextStyle(
+                color: Color(0xFF94A3B8),
+                fontSize: 12,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -195,8 +266,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Volumes de armazenamento',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const Text(
+          'Volumes de armazenamento',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         const SizedBox(height: 8),
         ..._volumes.map((v) => _buildVolumeCard(v)),
       ],
@@ -219,11 +292,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(v.displayName,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  child: Text(
+                    v.displayName,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
-                Text('${(pct * 100).toStringAsFixed(0)}% usado',
-                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12)),
+                Text(
+                  '${(pct * 100).toStringAsFixed(0)}% usado',
+                  style: const TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -241,10 +321,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(_formatBytes(v.freeBytes),
-                    style: const TextStyle(color: Color(0xFF22C55E), fontSize: 12)),
-                Text(_formatBytes(v.totalBytes),
-                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+                Text(
+                  _formatBytes(v.freeBytes),
+                  style: const TextStyle(
+                    color: Color(0xFF22C55E),
+                    fontSize: 12,
+                  ),
+                ),
+                Text(
+                  _formatBytes(v.totalBytes),
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ],
@@ -261,13 +351,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Resumo da análise',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const Text(
+              'Resumo da análise',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
-                _buildSummaryItem('Ficheiros indexados', '$_indexedCount', Icons.insert_drive_file),
-                _buildSummaryItem('Total de bytes', _formatBytes(_totalBytes), Icons.storage),
+                _buildSummaryItem(
+                  'Ficheiros indexados',
+                  '$_indexedCount',
+                  Icons.insert_drive_file,
+                ),
+                _buildSummaryItem(
+                  'Total de bytes',
+                  _formatBytes(_totalBytes),
+                  Icons.storage,
+                ),
                 _buildSummaryItem(
                   'Categorias',
                   '${_usage.where((u) => u.fileCount > 0).length}',
@@ -287,40 +387,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Icon(icon, color: const Color(0xFF8B5CF6), size: 24),
           const SizedBox(height: 8),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
           const SizedBox(height: 4),
-          Text(label, style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
+          Text(
+            label,
+            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+          ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildCoverageCard() {
-    return Card(
-      color: const Color(0xFF151B2A),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Cobertura da análise',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 12),
-            Text('${(_coveragePercent * 100).toStringAsFixed(0)}% das fontes autorizadas',
-                style: const TextStyle(fontSize: 14)),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: _coveragePercent.clamp(0.0, 1.0),
-              backgroundColor: const Color(0xFF1E293B),
-              valueColor: AlwaysStoppedAnimation(const Color(0xFF8B5CF6)),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'A cobertura reflete as permissões concedidas. Fontes não autorizadas não são analisadas.',
-              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -329,10 +405,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Uso por categoria',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const Text(
+          'Uso por categoria',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         const SizedBox(height: 12),
-        ..._usage.where((u) => u.fileCount > 0).map((u) => _buildCategoryRow(u)),
+        ..._usage
+            .where((u) => u.fileCount > 0)
+            .map((u) => _buildCategoryRow(u)),
       ],
     );
   }
@@ -345,10 +425,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return ListTile(
       leading: Icon(cat.icon, color: cat.color, size: 24),
       title: Text(u.label, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text('${u.fileCount} ficheiros • ${_formatBytes(u.totalBytes)}',
-          style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-      trailing: Text('${(u.percentOfTotal * 100).toStringAsFixed(1)}%',
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF8B5CF6))),
+      subtitle: Text(
+        '${u.fileCount} ficheiros • ${_formatBytes(u.totalBytes)}',
+        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+      ),
+      trailing: Text(
+        '${(u.percentOfTotal * 100).toStringAsFixed(1)}%',
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF8B5CF6),
+        ),
+      ),
       onTap: () {
         context.push('/results/${u.category}');
       },
@@ -359,8 +446,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Ações rápidas',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const Text(
+          'Ações rápidas',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 2,
@@ -406,33 +495,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               Icon(icon, color: const Color(0xFF8B5CF6), size: 32),
               const SizedBox(height: 12),
-              Text(label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCoverageNote() {
-    return Card(
-      color: const Color(0xFF1E293B),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            const Icon(Icons.info_outline, color: Color(0xFF94A3B8), size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Os valores acima refletem apenas os ficheiros a que a LIVRE tem acesso. '
-                'Dados privados de outras aplicações não são incluídos.',
-                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -441,7 +510,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024)
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 }

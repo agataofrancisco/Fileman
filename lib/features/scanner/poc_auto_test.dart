@@ -70,7 +70,7 @@ class PocAutoTest {
 
     // Imprimir no log para leitura via adb
     final buffer = StringBuffer();
-    buffer.writeln('=== LIVRE PoC Results ===');
+    buffer.writeln('=== Espaceiro PoC Results ===');
     results.forEach((key, value) {
       buffer.writeln('$key: $value');
     });

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Tokens de cor do Design System LIVRE (dark-first, pt-AO).
+/// Tokens de cor do Design System Espaceiro (dark-first, pt-AO).
 abstract class AppColors {
   static const Color background = Color(0xFF0B0F19);
   static const Color surface = Color(0xFF151B2A);

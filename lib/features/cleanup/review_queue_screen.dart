@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -68,7 +69,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   Future<void> _confirmTrash() async {
     if (_pending.isEmpty || _trashing) return;
 
-    final uris = _pending.where((item) => item.contentUri.isNotEmpty).map((item) => item.contentUri).toList();
+    final uris = _pending
+        .where((item) => item.contentUri.isNotEmpty)
+        .map((item) => item.contentUri)
+        .toList();
     if (uris.isEmpty) {
       setState(() => _trashError = 'Nenhum URI válido para enviar ao lixo.');
       return;
@@ -78,15 +82,19 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF151B2A),
-        title: const Text(
-          'Mover fila para o lixo?',
+        title: Text(
+          uris.every((uri) => uri.startsWith('file:'))
+              ? 'Eliminar ficheiros selecionados?'
+              : 'Mover fila para o lixo?',
           style: TextStyle(color: Colors.white),
         ),
         content: Text(
-          'Vai pedir ao sistema para mover ${_pending.length} item(s) '
-          '(${_formatBytes(_selectedBytes)}) para o lixo. '
-          'Nada é eliminado sem a confirmação do sistema. '
-          'O MediaStore não informa os bytes libertados.',
+          uris.every((uri) => uri.startsWith('file:'))
+              ? 'Vão ser eliminados permanentemente ${_pending.length} ficheiro(s) '
+                    '(${_formatBytes(_selectedBytes)}). Esta ação não pode ser desfeita.'
+              : 'Vai pedir ao sistema para mover ${_pending.length} item(s) '
+                    '(${_formatBytes(_selectedBytes)}) para o lixo. '
+                    'Nada é eliminado sem a confirmação do sistema.',
           style: const TextStyle(color: Color(0xFF94A3B8), height: 1.4),
         ),
         actions: [
@@ -97,8 +105,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           ElevatedButton.icon(
             onPressed: () => context.pop(true),
             icon: const Icon(Icons.delete_outline),
-            label: const Text('Mover para o lixo'),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+            label: Text(
+              uris.every((uri) => uri.startsWith('file:'))
+                  ? 'Eliminar permanentemente'
+                  : 'Mover para o lixo',
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+            ),
           ),
         ],
       ),
@@ -112,6 +126,18 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     });
 
     try {
+      if (uris.every((uri) => uri.startsWith('file:'))) {
+        final rawResults = await StorageService.deleteSharedFiles(uris);
+        final results = rawResults
+            .map((item) => CleanupItemResult.fromMap(item))
+            .toList();
+        _recordAndFinish(
+          success: results.isNotEmpty && results.every((item) => item.success),
+          results: results,
+          method: 'delete',
+        );
+        return;
+      }
       final result = await StorageService.trashUris(uris);
       final launched = result['launched'] == true;
       if (!mounted) return;
@@ -119,12 +145,16 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
       if (!launched) {
         _recordAndFinish(
           success: false,
-          results: _pending.map((item) => CleanupItemResult(
-                uri: item.contentUri,
-                success: false,
-                errorCode: 'DIALOG_NOT_LAUNCHED',
-                errorMessage: 'O sistema não abriu o diálogo de lixo.',
-              )).toList(),
+          results: _pending
+              .map(
+                (item) => CleanupItemResult(
+                  uri: item.contentUri,
+                  success: false,
+                  errorCode: 'DIALOG_NOT_LAUNCHED',
+                  errorMessage: 'O sistema não abriu o diálogo de lixo.',
+                ),
+              )
+              .toList(),
         );
         return;
       }
@@ -149,12 +179,16 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
       setState(() => _trashing = false);
       _recordAndFinish(
         success: false,
-        results: _pending.map((item) => CleanupItemResult(
-              uri: item.contentUri,
-              success: false,
-              errorCode: 'EXCEPTION',
-              errorMessage: e.toString(),
-            )).toList(),
+        results: _pending
+            .map(
+              (item) => CleanupItemResult(
+                uri: item.contentUri,
+                success: false,
+                errorCode: 'EXCEPTION',
+                errorMessage: e.toString(),
+              ),
+            )
+            .toList(),
       );
     }
   }
@@ -162,16 +196,19 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   void _recordAndFinish({
     required bool success,
     required List<CleanupItemResult> results,
+    String method = 'trash',
   }) {
     if (!mounted) return;
     final selectedBytes = _selectedBytes;
     final category = _pending.isNotEmpty ? _pending.first.category : 'review';
-    final source = _pending.isNotEmpty ? _pending.first.source : 'Fila de revisão';
+    final source = _pending.isNotEmpty
+        ? _pending.first.source
+        : 'Fila de revisão';
 
     _store.recordOperation(
       category: category,
       source: source,
-      method: 'trash',
+      method: method,
       itemCount: _pending.length,
       selectedBytes: selectedBytes,
       success: success,
@@ -185,12 +222,11 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          success
-              ? 'Operação concluída. Consulte o relatório.'
-              : 'Operação concluída com falhas ou cancelada. Consulte o relatório.',
+          success ? 'Operação concluída. Consulte o relatório.' : 'Operação concluída com falhas ou cancelada. Consulte o relatório.',
         ),
-        backgroundColor:
-            success ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
+        backgroundColor: success
+            ? const Color(0xFF22C55E)
+            : const Color(0xFFF59E0B),
       ),
     );
 
@@ -201,7 +237,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     if (bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024)
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
@@ -214,9 +251,11 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         actions: [
           IconButton(
             tooltip: 'Limpar fila',
-            onPressed: _pending.isEmpty || _trashing ? null : () {
-              setState(() => _store.clearPending());
-            },
+            onPressed: _pending.isEmpty || _trashing
+                ? null
+                : () {
+                    setState(() => _store.clearPending());
+                  },
             icon: const Icon(Icons.clear_all),
           ),
         ],
@@ -279,7 +318,11 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                   color: const Color(0xFF2A1F3D),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.receipt_long, color: Color(0xFFA78BFA), size: 20),
+                child: const Icon(
+                  Icons.receipt_long,
+                  color: Color(0xFFA78BFA),
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 12),
               const Text(
@@ -303,10 +346,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
               border: Border.all(color: const Color(0xFF3E2723)),
             ),
             child: const Text(
-              'A LIVRE pede ao sistema para mover estes itens para o lixo. '
+              'A Espaceiro pede ao sistema para mover estes itens para o lixo. '
               'Nada é eliminado sem a sua confirmação. A fila é apenas nesta '
               'sessão: ao reiniciar a app, fica vazia.',
-              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+              style: TextStyle(
+                color: Color(0xFF94A3B8),
+                fontSize: 11,
+                height: 1.4,
+              ),
             ),
           ),
         ],
@@ -345,7 +392,11 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           color: const Color(0xFF2A1F3D),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Icon(Icons.insert_drive_file, size: 18, color: Color(0xFF94A3B8)),
+        child: const Icon(
+          Icons.insert_drive_file,
+          size: 18,
+          color: Color(0xFF94A3B8),
+        ),
       ),
       value: isPending,
       activeColor: const Color(0xFF8B5CF6),
@@ -380,7 +431,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                 ),
                 child: Text(
                   _trashError!,
-                  style: const TextStyle(color: Color(0xFFF59E0B), fontSize: 11),
+                  style: const TextStyle(
+                    color: Color(0xFFF59E0B),
+                    fontSize: 11,
+                  ),
                 ),
               ),
             ],
@@ -397,7 +451,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                       ),
                       Text(
                         _formatBytes(_selectedBytes),
-                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -425,7 +482,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Itens sem URI não podem ser enviados ao lixo pela LIVRE.',
+                  'Itens sem URI não podem ser enviados ao lixo pela Espaceiro.',
                   style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10),
                 ),
               ),

@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
@@ -114,5 +117,14 @@ class StoragePermissions(private val activity: Activity, private val context: Co
     fun isManageExternalStorageGranted(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         return android.os.Environment.isExternalStorageManager()
+    }
+
+    fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val intent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        )
+        activity.startActivity(intent)
     }
 }

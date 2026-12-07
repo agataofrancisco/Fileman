@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/whatsapp/whatsapp_media_service.dart';
+import 'package:go_router/go_router.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Ecrã do gestor de média do WhatsApp.
@@ -36,7 +38,6 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   String? _error;
 
   bool? _permissionGranted;
-  bool _permissionLimited = false;
   bool _requestingPermission = false;
   bool _trashInFlight = false;
 
@@ -71,12 +72,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     final permissions = await StorageService.checkMediaPermissions();
     final granted = permissions['granted'] == true;
     final limited = permissions['limited'] == true;
+    final allFiles = await StorageService.isManageExternalStorageGranted();
     if (!mounted) return;
     setState(() {
-      _permissionGranted = granted || limited;
-      _permissionLimited = limited;
+      _permissionGranted = granted || limited || allFiles;
     });
-    if (granted || limited) {
+    if (granted || limited || allFiles) {
       await _reload();
     } else {
       setState(() => _loading = false);
@@ -109,7 +110,8 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
           onProgress: (listed) {
             if (!mounted) return;
             setState(() {
-              _loadingMessage = 'A listar pasta escolhida... $listed ficheiro(s)';
+              _loadingMessage =
+                  'A listar pasta escolhida... $listed ficheiro(s)';
             });
           },
         );
@@ -145,14 +147,15 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     try {
       final result = await StorageService.requestMediaPermissionsAndWait();
       final state = result['state'];
-      final granted = (state is Map && state['granted'] == true) ||
+      final granted =
+          (state is Map && state['granted'] == true) ||
           result['granted'] == true;
-      final limited = (state is Map && state['limited'] == true) ||
+      final limited =
+          (state is Map && state['limited'] == true) ||
           result['limited'] == true;
       if (!mounted) return;
       setState(() {
         _permissionGranted = granted || limited;
-        _permissionLimited = limited;
       });
       if (granted || limited) {
         await _reload();
@@ -287,8 +290,10 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
                 child: Row(
                   children: [
-                    const Icon(Icons.fact_check_outlined,
-                        color: Color(0xFF8B5CF6)),
+                    const Icon(
+                      Icons.fact_check_outlined,
+                      color: Color(0xFF8B5CF6),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -315,18 +320,20 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.warning_amber_rounded,
-                            color: Color(0xFFF59E0B)),
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Color(0xFFF59E0B),
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             _mode == _SourceMode.saf
                                 ? 'A eliminação via SAF é permanente. '
-                                    'Confirme apenas o que quer remover.'
+                                      'Confirme apenas o que quer remover.'
                                 : 'Mover para o lixo pode fazer com que fotos, '
-                                    'vídeos ou áudios deixem de aparecer nas '
-                                    'conversas do WhatsApp. A LIVRE não elimina '
-                                    'nada sem a confirmação do sistema.',
+                                      'vídeos ou áudios deixem de aparecer nas '
+                                      'conversas do WhatsApp. A Espaceiro não elimina '
+                                      'nada sem a confirmação do sistema.',
                             style: const TextStyle(
                               color: Color(0xFFFCD34D),
                               fontSize: 12,
@@ -369,8 +376,10 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                         ),
                       ),
                       trailing: IconButton(
-                        icon: const Icon(Icons.remove_circle_outline,
-                            color: Color(0xFFEF4444)),
+                        icon: const Icon(
+                          Icons.remove_circle_outline,
+                          color: Color(0xFFEF4444),
+                        ),
                         onPressed: () {
                           setState(() => _selected.remove(item.uri));
                           Navigator.of(sheetContext).pop();
@@ -434,6 +443,25 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
 
   Future<void> _requestCleanup() async {
     if (_selected.isEmpty || _trashInFlight) return;
+    if (_mode == _SourceMode.mediaStore &&
+        _selected.keys.every((uri) => uri.startsWith('file:'))) {
+      final store = CleanupReportStore.shared;
+      store.addAllPending(
+        _selected.values.map(
+          (item) => PendingCleanupItem(
+            id: item.uri,
+            displayName: item.displayName,
+            mime: item.mime,
+            sizeBytes: item.sizeBytes,
+            contentUri: item.uri,
+            category: 'whatsapp',
+            source: 'WhatsApp',
+          ),
+        ),
+      );
+      context.push('/review');
+      return;
+    }
     if (_mode == _SourceMode.saf) {
       await _requestSafDelete();
       return;
@@ -588,6 +616,27 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         backgroundColor: const Color(0xFF0B0F19),
         actions: [
           IconButton(
+            tooltip: 'Rever esta pasta deslizando',
+            icon: const Icon(Icons.swipe),
+            onPressed: _loading
+                ? null
+                : () {
+                    final reviewFilter = _filter == WhatsappMediaFilter.all
+                        ? _filterForCurrentFolder()
+                        : _filter;
+                    context.push(
+                      '/whatsapp/review-images',
+                      extra: {
+                        'treeUri': _mode == _SourceMode.saf
+                            ? _safTreeUri
+                            : null,
+                        'filter': reviewFilter.name,
+                        'folderPath': _currentPath,
+                      },
+                    );
+                  },
+          ),
+          IconButton(
             tooltip: 'Atualizar',
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : _reload,
@@ -658,7 +707,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           _buildHeader(snapshot),
-          _buildFilters(),
+          _buildTypeTabs(),
           _buildBreadcrumb(),
           ..._buildCurrentContent(snapshot),
         ],
@@ -680,8 +729,8 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         ),
         const SizedBox(height: 12),
         const Text(
-          'Para listar fotos, vídeos e áudios do WhatsApp, a LIVRE precisa da '
-          'permissão de média do Android. A LIVRE não acede a conversas nem a '
+          'Para listar fotos, vídeos e áudios do WhatsApp, a Espaceiro precisa da '
+          'permissão de média do Android. A Espaceiro não acede a conversas nem a '
           'dados privados de outras aplicações.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Color(0xFF94A3B8), height: 1.5),
@@ -711,15 +760,19 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   }
 
   Widget _buildEmpty(WhatsappMediaSnapshot? snapshot) {
-    final hasFilters = _filter != WhatsappMediaFilter.all ||
+    final hasFilters =
+        _filter != WhatsappMediaFilter.all ||
         _minSizeMB > 0 ||
         _dateFilterDays > 0;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         const SizedBox(height: 24),
-        const Icon(Icons.chat_bubble_outline,
-            size: 64, color: Color(0xFF64748B)),
+        const Icon(
+          Icons.chat_bubble_outline,
+          size: 64,
+          color: Color(0xFF64748B),
+        ),
         const SizedBox(height: 16),
         const Text(
           'Nenhuma média do WhatsApp encontrada',
@@ -804,129 +857,17 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       color: const Color(0xFF151B2A),
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.chat, color: Color(0xFF25D366)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Média acessível do WhatsApp',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${snapshot.totalItems} ficheiro(s) • '
-                        '${_formatBytes(snapshot.totalBytes)}',
-                        style: const TextStyle(
-                          color: Color(0xFF8B5CF6),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _modeChip(
-                  label: snapshot.fromSaf ? 'SAF' : 'MediaStore',
-                  icon: snapshot.fromSaf ? Icons.folder_open : Icons.storage,
-                ),
-                const SizedBox(width: 8),
-                if (snapshot.truncated)
-                  _modeChip(
-                    label: 'Listagem limitada',
-                    icon: Icons.warning_amber_rounded,
-                    color: const Color(0xFFF59E0B),
-                  ),
-                const Spacer(),
-                if (snapshot.fromSaf)
-                  TextButton(
-                    onPressed: _openSafPicker,
-                    child: const Text('Mudar pasta'),
-                  )
-                else
-                  TextButton(
-                    onPressed: _openSafPicker,
-                    child: const Text('Usar SAF'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (_permissionLimited) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2A1F12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.visibility_outlined,
-                        size: 16, color: Color(0xFFF59E0B)),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Acesso parcial: a LIVRE só vê os itens que autorizou '
-                        'no sistema. Pode ampliar o acesso nas definições.',
-                        style: TextStyle(
-                          color: Color(0xFFFCD34D),
-                          fontSize: 11,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            ...snapshot.notes.map(
-              (note) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Icon(Icons.info_outline,
-                          size: 14, color: Color(0xFF64748B)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        note,
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 11,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            const Icon(Icons.chat, color: Color(0xFF25D366)),
+            const SizedBox(width: 12),
+            Expanded(child: Text('${snapshot.totalItems} ficheiros')),
+            Text(
+              _formatBytes(snapshot.totalBytes),
+              style: const TextStyle(
+                color: Color(0xFF8B5CF6),
+                fontWeight: FontWeight.bold,
               ),
             ),
           ],
@@ -935,146 +876,59 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     );
   }
 
-  Widget _modeChip({
-    required String label,
-    required IconData icon,
-    Color color = const Color(0xFF8B5CF6),
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(color: color, fontSize: 11),
-          ),
-        ],
-      ),
-    );
+  WhatsappMediaFilter _filterForCurrentFolder() {
+    final path = _currentPath.toLowerCase();
+    if (path.contains('video')) return WhatsappMediaFilter.videos;
+    if (path.contains('image') || path.contains('photo'))
+      return WhatsappMediaFilter.images;
+    if (path.contains('audio') ||
+        path.contains('voice') ||
+        path.contains('ptt')) {
+      return WhatsappMediaFilter.audio;
+    }
+    if (path.contains('document')) return WhatsappMediaFilter.documents;
+    return WhatsappMediaFilter.images;
   }
 
-  Widget _buildFilters() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Filtros',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: WhatsappMediaFilter.values.map((filter) {
-              return ChoiceChip(
-                label: Text(filter.label),
-                selected: _filter == filter,
-                onSelected: (_) {
-                  setState(() => _filter = filter);
-                  _reload();
-                },
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'Tamanho:',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-              ...[0, 5, 20, 50].map((mb) {
-                return ChoiceChip(
-                  label: Text(mb == 0 ? 'Todos' : '≥ $mb MB'),
-                  selected: _minSizeMB == mb,
-                  onSelected: (_) {
-                    setState(() => _minSizeMB = mb);
-                    _reload();
-                  },
-                );
-              }),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'Data:',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-              ...[
-                (0, 'Sempre'),
-                (30, '30 dias'),
-                (90, '90 dias'),
-                (365, '1 ano'),
-              ].map((entry) {
-                return ChoiceChip(
-                  label: Text(entry.$2),
-                  selected: _dateFilterDays == entry.$1,
-                  onSelected: (_) {
-                    setState(() => _dateFilterDays = entry.$1);
-                    _reload();
-                  },
-                );
-              }),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Text(
-                'Ordenar:',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-              const SizedBox(width: 12),
-              DropdownButton<WhatsappSort>(
-                value: _sort,
-                underline: const SizedBox.shrink(),
-                items: const [
-                  DropdownMenuItem(
-                    value: WhatsappSort.sizeDesc,
-                    child: Text('Maior primeiro'),
-                  ),
-                  DropdownMenuItem(
-                    value: WhatsappSort.dateDesc,
-                    child: Text('Mais recente'),
-                  ),
-                  DropdownMenuItem(
-                    value: WhatsappSort.nameAsc,
-                    child: Text('Nome (A-Z)'),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(() => _sort = value);
-                  _reload();
-                },
-              ),
-            ],
-          ),
-        ],
+  Widget _buildTypeTabs() {
+    const filters = [
+      WhatsappMediaFilter.all,
+      WhatsappMediaFilter.images,
+      WhatsappMediaFilter.videos,
+      WhatsappMediaFilter.audio,
+      WhatsappMediaFilter.documents,
+    ];
+    return SizedBox(
+      height: 50,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        scrollDirection: Axis.horizontal,
+        itemCount: filters.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final filter = filters[index];
+          return ChoiceChip(
+            label: Text(filter.label),
+            selected: _filter == filter,
+            onSelected: (_) {
+              setState(() {
+                _filter = filter;
+                _currentPath = '';
+                _minSizeMB = 0;
+                _dateFilterDays = 0;
+              });
+              _reload();
+            },
+          );
+        },
       ),
     );
   }
 
   Widget _buildBreadcrumb() {
-    final segments = _currentPath.isEmpty ? <String>[] : _currentPath.split('/');
+    final segments = _currentPath.isEmpty
+        ? <String>[]
+        : _currentPath.split('/');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: SingleChildScrollView(
@@ -1108,8 +962,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   void _goUp() {
     setState(() {
       if (_currentPath.contains('/')) {
-        _currentPath =
-            _currentPath.substring(0, _currentPath.lastIndexOf('/'));
+        _currentPath = _currentPath.substring(0, _currentPath.lastIndexOf('/'));
       } else {
         _currentPath = '';
       }
@@ -1117,8 +970,9 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   }
 
   List<Widget> _buildCurrentContent(WhatsappMediaSnapshot snapshot) {
-    final current =
-        _currentPath.isEmpty ? null : snapshot.findFolder(_currentPath);
+    final current = _currentPath.isEmpty
+        ? null
+        : snapshot.findFolder(_currentPath);
     final folders = current == null ? snapshot.folders : current.children;
     final files = current == null ? <WhatsappMediaItem>[] : current.files;
 
@@ -1343,10 +1197,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                 ],
               ),
             ),
-            TextButton(
-              onPressed: _clearSelection,
-              child: const Text('Limpar'),
-            ),
+            TextButton(onPressed: _clearSelection, child: const Text('Limpar')),
             const SizedBox(width: 8),
             ElevatedButton.icon(
               onPressed: _trashInFlight ? null : _openReview,

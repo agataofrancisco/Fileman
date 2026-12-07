@@ -156,10 +156,8 @@ class _MutableNode {
 /// foi validado no dispositivo de teste). Fonte alternativa: SAF, em que o
 /// utilizador escolhe explicitamente a pasta WhatsApp Media.
 ///
-/// A LIVRE não lê conversas, mensagens, bases de dados nem /Android/data.
+/// A Espaceiro não lê conversas, mensagens, bases de dados nem /Android/data.
 class WhatsappMediaService {
-  static const int defaultLimit = 5000;
-
   /// Carrega a média do WhatsApp via MediaStore.
   Future<WhatsappMediaSnapshot> loadFromMediaStore({
     WhatsappMediaFilter filter = WhatsappMediaFilter.all,
@@ -167,39 +165,36 @@ class WhatsappMediaService {
     DateTime? modifiedAfter,
     DateTime? modifiedBefore,
     WhatsappSort sort = WhatsappSort.sizeDesc,
-    int limit = defaultLimit,
+    void Function(int listed)? onProgress,
   }) async {
     final raw = <Map<String, dynamic>>[];
     var truncated = false;
 
-    if (filter == WhatsappMediaFilter.all) {
-      final primary = await StorageService.queryMedia(
-        whatsappOnly: true,
-        limit: limit,
-      );
-      raw.addAll(primary);
-      if (primary.length >= limit) truncated = true;
-
-      // Documentos não entram na consulta "todos" (imagem+vídeo+áudio).
-      try {
-        final docs = await StorageService.queryMedia(
-          mediaType: 'document',
-          whatsappOnly: true,
-          limit: limit,
-        );
-        raw.addAll(docs);
-        if (docs.length >= limit) truncated = true;
-      } catch (_) {
-        // Acesso a documentos pode não estar disponível; não é fatal.
+    if (await StorageService.isManageExternalStorageGranted()) {
+      await for (final item in StorageService.queryAllSharedFiles()) {
+        if (_isWhatsapp(item)) {
+          raw.add(item);
+          onProgress?.call(raw.length);
+        }
       }
     } else {
-      final items = await StorageService.queryMedia(
-        mediaType: _mediaTypeForFilter(filter),
-        whatsappOnly: true,
-        limit: limit,
-      );
-      raw.addAll(items);
-      if (items.length >= limit) truncated = true;
+      final mediaTypes = filter == WhatsappMediaFilter.all
+          ? const ['image', 'video', 'audio', 'document']
+          : [_mediaTypeForFilter(filter)!];
+      for (final mediaType in mediaTypes) {
+        try {
+          await for (final item in StorageService.queryMediaPages(
+            mediaTypes: [mediaType],
+            whatsappOnly: true,
+          )) {
+            raw.add(item);
+            onProgress?.call(raw.length);
+          }
+        } catch (_) {
+          // Um tipo sem permissão não impede a leitura das restantes coleções.
+          if (mediaType == 'document') truncated = true;
+        }
+      }
     }
 
     final seen = <String>{};
@@ -231,8 +226,10 @@ class WhatsappMediaService {
     }
 
     final folders = _freezeRoot(root, sort);
-    final totalBytes =
-        folders.fold<int>(0, (sum, folder) => sum + folder.totalBytes);
+    final totalBytes = folders.fold<int>(
+      0,
+      (sum, folder) => sum + folder.totalBytes,
+    );
 
     return WhatsappMediaSnapshot(
       folders: folders,
@@ -254,7 +251,8 @@ class WhatsappMediaService {
 
   /// Carrega a média de uma pasta escolhida via SAF (ex.: WhatsApp Media).
   ///
-  /// A travessia é limitada por [maxItems] e [maxDepth] para não bloquear a UI.
+  /// Percorre todas as páginas da árvore escolhida. Há um limite de profundidade
+  /// defensivo para evitar ciclos ou providers SAF malformados.
   Future<WhatsappMediaSnapshot> loadFromSaf({
     required String treeUri,
     WhatsappMediaFilter filter = WhatsappMediaFilter.all,
@@ -262,8 +260,7 @@ class WhatsappMediaService {
     DateTime? modifiedAfter,
     DateTime? modifiedBefore,
     WhatsappSort sort = WhatsappSort.sizeDesc,
-    int maxItems = 1200,
-    int maxDepth = 4,
+    int maxDepth = 32,
     void Function(int listed)? onProgress,
   }) async {
     final root = _MutableNode(name: '', path: '');
@@ -282,52 +279,57 @@ class WhatsappMediaService {
       }
       if (parentUri != null && !visited.add(parentUri)) return;
 
-      List<Map<String, dynamic>> docs;
-      try {
-        docs = await StorageService.safListChildren(
-          treeUri: treeUri,
-          parentDocumentUri: parentUri,
-          limit: 500,
-        );
-      } catch (_) {
-        truncated = true;
-        return;
-      }
-
-      for (final doc in docs) {
-        if (listed >= maxItems) {
+      const pageSize = 250;
+      var offset = 0;
+      while (true) {
+        List<Map<String, dynamic>> docs;
+        try {
+          docs = await StorageService.safListChildren(
+            treeUri: treeUri,
+            parentDocumentUri: parentUri,
+            limit: pageSize,
+            offset: offset,
+          );
+        } catch (_) {
           truncated = true;
           return;
         }
-        final name = (doc['displayName'] as String?) ?? 'sem nome';
-        final isDirectory = doc['isDirectory'] == true;
-        final docUri = (doc['uri'] as String?) ?? '';
 
-        if (isDirectory) {
-          await walk(docUri, [...path, name], depth + 1);
-        } else {
-          listed++;
-          onProgress?.call(listed);
+        for (final doc in docs) {
+          final name = (doc['displayName'] as String?) ?? 'sem nome';
+          final isDirectory = doc['isDirectory'] == true;
+          final docUri = (doc['uri'] as String?) ?? '';
 
-          final item = _itemFromSaf(doc, [...path, name]);
-          if (!_matchesFilter(item, filter) ||
-              item.sizeBytes < minSizeBytes ||
-              _outsideDateRange(item, modifiedAfter, modifiedBefore)) {
-            filteredOut++;
-            continue;
+          if (isDirectory) {
+            await walk(docUri, [...path, name], depth + 1);
+          } else {
+            listed++;
+            onProgress?.call(listed);
+
+            final item = _itemFromSaf(doc, [...path, name]);
+            if (!_matchesFilter(item, filter) ||
+                item.sizeBytes < minSizeBytes ||
+                _outsideDateRange(item, modifiedAfter, modifiedBefore)) {
+              filteredOut++;
+              continue;
+            }
+            if (!item.sizeKnown) unknownSize++;
+            _insert(root, [...path, name], item);
+            included++;
           }
-          if (!item.sizeKnown) unknownSize++;
-          _insert(root, [...path, name], item);
-          included++;
         }
+        if (docs.length < pageSize) break;
+        offset += docs.length;
       }
     }
 
     await walk(null, const [], 0);
 
     final folders = _freezeRoot(root, sort);
-    final totalBytes =
-        folders.fold<int>(0, (sum, folder) => sum + folder.totalBytes);
+    final totalBytes = folders.fold<int>(
+      0,
+      (sum, folder) => sum + folder.totalBytes,
+    );
 
     return WhatsappMediaSnapshot(
       folders: folders,
@@ -356,7 +358,7 @@ class WhatsappMediaService {
     int listed = 0,
   }) {
     final notes = <String>[
-      'A LIVRE só vê a média que o Android indexou e que as permissões '
+      'A Espaceiro só vê a média que o Android indexou e que as permissões '
           'permitem. Conversas, mensagens e bases de dados do WhatsApp não '
           'são acedidas.',
     ];
@@ -368,8 +370,11 @@ class WhatsappMediaService {
     }
     if (truncated) {
       notes.add(
-        'A listagem foi limitada. Refine os filtros ou aumente o limite para '
-        'ver mais itens.',
+        fromSaf
+            ? 'Alguns itens não puderam ser lidos pelo provedor SAF. Verifica a '
+                  'permissão e tenta selecionar uma pasta mais específica.'
+            : 'A coleção de documentos não pôde ser lida com as permissões atuais. '
+                  'Escolhe a pasta pelo seletor SAF para ampliar a cobertura.',
       );
     }
     if (filteredOut > 0) {
@@ -390,6 +395,7 @@ class WhatsappMediaService {
     final bucket = ((map['bucket'] as String?) ?? '').toLowerCase();
     final name = ((map['displayName'] as String?) ?? '').toLowerCase();
     return sourceKind == 'whatsapp_media' ||
+        sourceKind == 'whatsapp' ||
         relative.contains('whatsapp') ||
         bucket.contains('whatsapp') ||
         name.contains('whatsapp');
@@ -497,15 +503,17 @@ class WhatsappMediaService {
 
     // Usar o ÚLTIMO segmento "Media": em `Android/media/com.whatsapp/...` o
     // primeiro "media" é o de `Android/media`, não a pasta Media do WhatsApp.
-    final mediaIndex =
-        segments.lastIndexWhere((segment) => segment.toLowerCase() == 'media');
+    final mediaIndex = segments.lastIndexWhere(
+      (segment) => segment.toLowerCase() == 'media',
+    );
     if (mediaIndex >= 0) {
       final tail = segments.sublist(mediaIndex + 1);
       return tail.isEmpty ? const ['Média do WhatsApp'] : tail;
     }
 
-    final whatsappIndex =
-        segments.lastIndexWhere((segment) => segment.toLowerCase() == 'whatsapp');
+    final whatsappIndex = segments.lastIndexWhere(
+      (segment) => segment.toLowerCase() == 'whatsapp',
+    );
     if (whatsappIndex >= 0 && whatsappIndex + 1 < segments.length) {
       return segments.sublist(whatsappIndex + 1);
     }
@@ -532,10 +540,9 @@ class WhatsappMediaService {
   }
 
   List<WhatsappFolder> _freezeRoot(_MutableNode root, WhatsappSort sort) {
-    final folders = root.children.values
-        .map((child) => _freeze(child, sort))
-        .toList()
-      ..sort((a, b) => b.totalBytes.compareTo(a.totalBytes));
+    final folders =
+        root.children.values.map((child) => _freeze(child, sort)).toList()
+          ..sort((a, b) => b.totalBytes.compareTo(a.totalBytes));
 
     if (root.files.isNotEmpty) {
       final loose = _freeze(
@@ -550,10 +557,9 @@ class WhatsappMediaService {
   }
 
   WhatsappFolder _freeze(_MutableNode node, WhatsappSort sort) {
-    final children = node.children.values
-        .map((child) => _freeze(child, sort))
-        .toList()
-      ..sort((a, b) => b.totalBytes.compareTo(a.totalBytes));
+    final children =
+        node.children.values.map((child) => _freeze(child, sort)).toList()
+          ..sort((a, b) => b.totalBytes.compareTo(a.totalBytes));
 
     final files = [...node.files]..sort(_fileComparator(sort));
 

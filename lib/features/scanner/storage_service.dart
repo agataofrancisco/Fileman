@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// Serviço que comunica com o código nativo Android via MethodChannel.
@@ -8,7 +9,9 @@ import 'package:flutter/services.dart';
 ///  - `onTrashResult`: resultado do diálogo de lixo/eliminação do sistema.
 ///  - `onPermissionsResult`: resposta ao pedido de permissões de mídia.
 class StorageService {
-  static const MethodChannel _channel = MethodChannel('ao.libre.fileman/storage');
+  static const MethodChannel _channel = MethodChannel(
+    'ao.libre.fileman/storage',
+  );
 
   static final StreamController<Map<String, dynamic>> _trashController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -16,11 +19,13 @@ class StorageService {
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _safTreeController =
       StreamController<Map<String, dynamic>>.broadcast();
+  static StreamController<Map<String, dynamic>>? _allFilesController;
 
   static bool _handlerInstalled = false;
 
   /// Resultados do diálogo de lixo/eliminação do sistema.
-  static Stream<Map<String, dynamic>> get trashResults => _trashController.stream;
+  static Stream<Map<String, dynamic>> get trashResults =>
+      _trashController.stream;
 
   /// Resultados de pedidos de permissão de mídia.
   static Stream<Map<String, dynamic>> get permissionResults =>
@@ -44,6 +49,23 @@ class StorageService {
           break;
         case 'onSafTreeSelected':
           _safTreeController.add(_toStringMap(call.arguments));
+          break;
+        case 'onAllFilesPage':
+          final event = _toStringMap(call.arguments);
+          final controller = _allFilesController;
+          if (event['error'] != null) {
+            controller?.addError(StorageException(event['error'] as String));
+            controller?.close();
+            _allFilesController = null;
+          } else {
+            for (final item in _toStringMapList(event['items'])) {
+              controller?.add(item);
+            }
+            if (event['done'] == true) {
+              controller?.close();
+              _allFilesController = null;
+            }
+          }
           break;
       }
       return null;
@@ -77,9 +99,14 @@ class StorageService {
   /// Solicita permissões de mídia (não espera pela resposta).
   static Future<void> requestMediaPermissions({int requestCode = 2002}) async {
     try {
-      await _channel.invokeMethod('requestMediaPermissions', {'requestCode': requestCode});
+      await _channel.invokeMethod('requestMediaPermissions', {
+        'requestCode': requestCode,
+      });
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao solicitar permissões', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao solicitar permissões',
+        e.code,
+      );
     }
   }
 
@@ -127,6 +154,7 @@ class StorageService {
   static Future<List<Map<String, dynamic>>> queryMedia({
     String? mediaType,
     int limit = 200,
+    int offset = 0,
     bool whatsappOnly = false,
     String? relativePath,
     int? minSizeBytes,
@@ -137,6 +165,7 @@ class StorageService {
       final result = await _channel.invokeMethod('queryMedia', {
         'mediaType': mediaType,
         'limit': limit,
+        'offset': offset,
         'whatsappOnly': whatsappOnly,
         'relativePath': relativePath,
         'minSizeBytes': minSizeBytes,
@@ -146,6 +175,40 @@ class StorageService {
       return _toStringMapList(result);
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao consultar mídia', e.code);
+    }
+  }
+
+  /// Lê todas as páginas das coleções pedidas, sem limite global de itens.
+  /// Cada chamada nativa devolve uma página pequena para evitar uma resposta
+  /// MethodChannel gigante em telefones com muitos ficheiros.
+  static Stream<Map<String, dynamic>> queryMediaPages({
+    required List<String> mediaTypes,
+    bool whatsappOnly = false,
+    String? relativePath,
+    int? minSizeBytes,
+    int? modifiedAfterMs,
+    bool sortBySize = false,
+    int pageSize = 250,
+  }) async* {
+    for (final mediaType in mediaTypes) {
+      var offset = 0;
+      while (true) {
+        final page = await queryMedia(
+          mediaType: mediaType,
+          limit: pageSize,
+          offset: offset,
+          whatsappOnly: whatsappOnly,
+          relativePath: relativePath,
+          minSizeBytes: minSizeBytes,
+          modifiedAfterMs: modifiedAfterMs,
+          sortBySize: sortBySize,
+        );
+        for (final item in page) {
+          yield item;
+        }
+        if (page.length < pageSize) break;
+        offset += page.length;
+      }
     }
   }
 
@@ -196,10 +259,14 @@ class StorageService {
 
   /// Pede ao sistema para eliminar permanentemente URIs do MediaStore.
   /// Devolve `{launched, count}`; o resultado final chega por [trashResults].
-  static Future<Map<String, dynamic>> deleteUrisPermanently(List<String> uris) async {
+  static Future<Map<String, dynamic>> deleteUrisPermanently(
+    List<String> uris,
+  ) async {
     _installHandler();
     try {
-      final result = await _channel.invokeMethod('deleteUrisPermanently', {'uris': uris});
+      final result = await _channel.invokeMethod('deleteUrisPermanently', {
+        'uris': uris,
+      });
       return _toStringMap(result);
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao eliminar', e.code);
@@ -207,9 +274,13 @@ class StorageService {
   }
 
   /// Obtém estatísticas de armazenamento de uma aplicação.
-  static Future<Map<String, dynamic>> getAppStorageInfo(String packageName) async {
+  static Future<Map<String, dynamic>> getAppStorageInfo(
+    String packageName,
+  ) async {
     try {
-      final result = await _channel.invokeMethod('getAppStorageInfo', {'packageName': packageName});
+      final result = await _channel.invokeMethod('getAppStorageInfo', {
+        'packageName': packageName,
+      });
       return _toStringMap(result);
     } on PlatformException catch (e) {
       return {'error': e.message, 'code': e.code};
@@ -219,7 +290,9 @@ class StorageService {
   /// Abre definições de armazenamento de uma aplicação.
   static Future<void> openAppStorageSettings(String packageName) async {
     try {
-      await _channel.invokeMethod('openAppStorageSettings', {'packageName': packageName});
+      await _channel.invokeMethod('openAppStorageSettings', {
+        'packageName': packageName,
+      });
     } on PlatformException catch (e) {
       throw StorageException(e.message ?? 'Falha ao abrir definições', e.code);
     }
@@ -230,7 +303,10 @@ class StorageService {
     try {
       await _channel.invokeMethod('openChromeStorageSettings');
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao abrir definições do Chrome', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao abrir definições do Chrome',
+        e.code,
+      );
     }
   }
 
@@ -239,19 +315,20 @@ class StorageService {
     try {
       await _channel.invokeMethod('openSystemStorageSettings');
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao abrir definições do sistema', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao abrir definições do sistema',
+        e.code,
+      );
     }
   }
 
   /// Lista aplicações com lançador visíveis para a app (sem QUERY_ALL_PACKAGES).
   static Future<List<Map<String, dynamic>>> listInstalledApps({
     bool includeSystem = false,
-    int limit = 200,
   }) async {
     try {
       final result = await _channel.invokeMethod('listInstalledApps', {
         'includeSystem': includeSystem,
-        'limit': limit,
       });
       return _toStringMapList(result);
     } on PlatformException catch (e) {
@@ -262,10 +339,9 @@ class StorageService {
   /// Verifica se um pacote está instalado/visível.
   static Future<bool> isPackageInstalled(String packageName) async {
     try {
-      final result = await _channel.invokeMethod<bool>(
-        'isPackageInstalled',
-        {'packageName': packageName},
-      );
+      final result = await _channel.invokeMethod<bool>('isPackageInstalled', {
+        'packageName': packageName,
+      });
       return result ?? false;
     } on PlatformException {
       return false;
@@ -278,18 +354,24 @@ class StorageService {
       final result = await _channel.invokeMethod('getOwnStorageInfo');
       return _toStringMap(result);
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao obter armazenamento da app', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao obter armazenamento da app',
+        e.code,
+      );
     }
   }
 
-  /// Limpa apenas a cache da própria LIVRE.
+  /// Limpa apenas a cache da própria Espaceiro.
   /// Devolve `{freedBytes, cacheBytes, externalCacheBytes, filesBytes, apkBytes}`.
   static Future<Map<String, dynamic>> clearOwnCache() async {
     try {
       final result = await _channel.invokeMethod('clearOwnCache');
       return _toStringMap(result);
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao limpar cache da app', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao limpar cache da app',
+        e.code,
+      );
     }
   }
 
@@ -298,20 +380,88 @@ class StorageService {
   /// Devolve o caminho do ficheiro temporário ou null em caso de falha.
   static Future<String?> copyUriToTempFile(String uri) async {
     try {
-      final result = await _channel.invokeMethod<String>('copyUriToTempFile', {'uri': uri});
+      final result = await _channel.invokeMethod<String>('copyUriToTempFile', {
+        'uri': uri,
+      });
       return result;
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao copiar URI para ficheiro temporário', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao copiar URI para ficheiro temporário',
+        e.code,
+      );
     }
   }
 
   /// Verifica se MANAGE_EXTERNAL_STORAGE está concedido.
   static Future<bool> isManageExternalStorageGranted() async {
     try {
-      final result = await _channel.invokeMethod<bool>('isManageExternalStorageGranted');
+      final result = await _channel.invokeMethod<bool>(
+        'isManageExternalStorageGranted',
+      );
       return result ?? false;
     } on PlatformException {
       return false;
+    }
+  }
+
+  static Future<void> openAllFilesAccessSettings() async {
+    try {
+      await _channel.invokeMethod('openAllFilesAccessSettings');
+    } on PlatformException catch (e) {
+      throw StorageException(
+        e.message ?? 'Falha ao abrir permissões de ficheiros',
+        e.code,
+      );
+    }
+  }
+
+  static Future<void> openMedia(String uri, String mimeType) async {
+    try {
+      await _channel.invokeMethod('openMedia', {
+        'uri': uri,
+        'mimeType': mimeType,
+      });
+    } on PlatformException catch (e) {
+      throw StorageException(
+        e.message ?? 'Não foi possível abrir o ficheiro',
+        e.code,
+      );
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> deleteSharedFiles(
+    List<String> uris,
+  ) async {
+    try {
+      final result = await _channel.invokeMethod('deleteSharedFiles', {
+        'uris': uris,
+      });
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(
+        e.message ?? 'Falha ao eliminar ficheiros',
+        e.code,
+      );
+    }
+  }
+
+  static Stream<Map<String, dynamic>> queryAllSharedFiles() async* {
+    _installHandler();
+    final controller = StreamController<Map<String, dynamic>>();
+    _allFilesController = controller;
+    try {
+      await _channel.invokeMethod('queryAllSharedFiles');
+    } on PlatformException catch (e) {
+      controller.addError(
+        StorageException(
+          e.message ?? 'Falha ao percorrer armazenamento',
+          e.code,
+        ),
+      );
+      await controller.close();
+    }
+    await for (final item in controller.stream) {
+      yield item;
     }
   }
 
@@ -332,9 +482,14 @@ class StorageService {
   static Future<void> safOpenTreePicker({String? initialUri}) async {
     _installHandler();
     try {
-      await _channel.invokeMethod('safOpenTreePicker', {'initialUri': initialUri});
+      await _channel.invokeMethod('safOpenTreePicker', {
+        'initialUri': initialUri,
+      });
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao abrir seletor de pasta', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao abrir seletor de pasta',
+        e.code,
+      );
     }
   }
 
@@ -361,12 +516,14 @@ class StorageService {
     String? treeUri,
     String? parentDocumentUri,
     int limit = 500,
+    int offset = 0,
   }) async {
     try {
       final result = await _channel.invokeMethod<List>('safListChildren', {
         'treeUri': treeUri,
         'parentDocumentUri': parentDocumentUri,
         'limit': limit,
+        'offset': offset,
       });
       return _toStringMapList(result);
     } on PlatformException catch (e) {
@@ -386,7 +543,10 @@ class StorageService {
       });
       return (result?['supportsDelete'] as bool?) ?? false;
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao verificar eliminação SAF', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao verificar eliminação SAF',
+        e.code,
+      );
     }
   }
 
@@ -398,7 +558,10 @@ class StorageService {
       });
       return (result?['success'] as bool?) ?? false;
     } on PlatformException catch (e) {
-      throw StorageException(e.message ?? 'Falha ao eliminar documento SAF', e.code);
+      throw StorageException(
+        e.message ?? 'Falha ao eliminar documento SAF',
+        e.code,
+      );
     }
   }
 }

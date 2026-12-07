@@ -40,7 +40,6 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
       final minSizeBytes = _minSizeMB * 1024 * 1024;
       final files = await repository.queryFiles(
         minSize: minSizeBytes,
-        limit: 200,
       );
       // Ordenar por tamanho decrescente
       files.sort((a, b) {

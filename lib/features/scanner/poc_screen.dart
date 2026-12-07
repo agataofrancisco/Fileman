@@ -72,7 +72,7 @@ class _PocScreenState extends State<PocScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('LIVRE — PoC Armazenamento'),
+        title: const Text('Espaceiro — PoC Armazenamento'),
         backgroundColor: const Color(0xFF0B0F19),
       ),
       body: Padding(

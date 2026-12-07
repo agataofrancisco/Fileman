@@ -8,7 +8,7 @@ class StorageSource {
   final StorageSourceKind kind;
   final String? rootUri;
   final PermissionState permissionState;
-  final String coverage; // full | partial | unknown
+  final String coverage; // autorizado | parcial | nenhum | desconhecido
 
   const StorageSource({
     required this.id,

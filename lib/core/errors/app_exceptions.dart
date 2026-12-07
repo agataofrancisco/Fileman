@@ -1,4 +1,4 @@
-/// Exceções de domínio da aplicação LIVRE.
+/// Exceções de domínio da aplicação Espaceiro.
 class AppException implements Exception {
   final String code;
   final String message;

@@ -24,9 +24,6 @@ class _ExplorerScreenState extends State<ExplorerScreen> {
   List<IndexedFile> _files = [];
   bool _loading = true;
   String? _error;
-  final int _limit = 100;
-  int _offset = 0;
-  bool _hasMore = true;
 
   @override
   void initState() {
@@ -36,22 +33,14 @@ class _ExplorerScreenState extends State<ExplorerScreen> {
 
   Future<void> _loadFiles({bool refresh = false}) async {
     if (refresh) {
-      _offset = 0;
-      _hasMore = true;
       _files = [];
     }
     try {
-      final files = await repository.queryFiles(
-        limit: _limit,
-        offset: _offset,
-      );
+      final files = await repository.queryFiles();
       final cat = _parseCategory(widget.category);
       final filtered = files.where((f) => _categorizeFile(f) == cat).toList();
       setState(() {
-        if (refresh) _files = filtered;
-        _files.addAll(filtered);
-        _offset += filtered.length;
-        _hasMore = filtered.length == _limit;
+        _files = filtered;
         _loading = false;
       });
     } catch (e) {
@@ -114,19 +103,8 @@ class _ExplorerScreenState extends State<ExplorerScreen> {
       children: [
         Expanded(
           child: ListView.builder(
-            itemCount: _files.length + (_hasMore ? 1 : 0),
+            itemCount: _files.length,
             itemBuilder: (context, index) {
-              if (index == _files.length) {
-                return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Center(
-                    child: OutlinedButton(
-                      onPressed: () => _loadFiles(),
-                      child: const Text('Carregar mais'),
-                    ),
-                  ),
-                );
-              }
               final file = _files[index];
               return _buildFileTile(file);
             },

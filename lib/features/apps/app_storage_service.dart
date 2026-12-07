@@ -3,7 +3,7 @@ import 'package:livre/features/scanner/storage_service.dart';
 /// Aplicação visível para o utilizador (com lançador).
 ///
 /// O tamanho é o dos APKs (base + splits). Dados e cache de outras apps não são
-/// acessíveis sem `PACKAGE_USAGE_STATS`, permissão especial que a LIVRE não pede.
+/// acessíveis sem `PACKAGE_USAGE_STATS`, permissão especial que a Espaceiro não pede.
 class InstalledApp {
   final String packageName;
   final String label;
@@ -46,7 +46,7 @@ class InstalledApp {
   }
 }
 
-/// Componentes de armazenamento da própria LIVRE que a app consegue medir.
+/// Componentes de armazenamento da própria Espaceiro que a app consegue medir.
 class OwnStorageInfo {
   final int cacheBytes;
   final int externalCacheBytes;
@@ -87,7 +87,7 @@ class ClearCacheResult {
 /// Serviço de domínio para aplicações e cache.
 ///
 /// Regras:
-/// - Só a cache da própria LIVRE é limpa diretamente.
+/// - Só a cache da própria Espaceiro é limpa diretamente.
 /// - Outras apps: apenas atalhos para as definições oficiais do Android.
 /// - Nenhuma métrica inventada para dados/cache de terceiros.
 class AppStorageService {
@@ -96,11 +96,9 @@ class AppStorageService {
 
   Future<List<InstalledApp>> listInstalledApps({
     bool includeSystem = false,
-    int limit = 200,
   }) async {
     final maps = await StorageService.listInstalledApps(
       includeSystem: includeSystem,
-      limit: limit,
     );
     return maps
         .map(InstalledApp.fromMap)

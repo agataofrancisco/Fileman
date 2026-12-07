@@ -62,9 +62,10 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
         title: const Text('Permissões de armazenamento'),
         backgroundColor: const Color(0xFF0B0F19),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
@@ -77,7 +78,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'A LIVRE precisa de permissão para listar os ficheiros a que tem '
+              'A Espaceiro precisa de permissão para listar os ficheiros a que tem '
               'acesso autorizado no dispositivo. Isto inclui imagens, vídeos e '
               'áudios partilhados via MediaStore.',
               style: TextStyle(color: Color(0xFF94A3B8), height: 1.5),
@@ -93,7 +94,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'O que a LIVRE pode aceder:',
+                      'O que a Espaceiro pode aceder:',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     SizedBox(height: 8),
@@ -101,7 +102,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     Text('• Multimédia do WhatsApp indexada pelo MediaStore'),
                     SizedBox(height: 16),
                     Text(
-                      'O que a LIVRE NÃO acede:',
+                      'O que a Espaceiro NÃO acede:',
                       style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEF4444)),
                     ),
                     SizedBox(height: 8),
@@ -144,7 +145,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                   children: [
                     Text(
                       _permissions!['limited'] == true
-                          ? 'Acesso parcial: a LIVRE só vê os itens que '
+                          ? 'Acesso parcial: a Espaceiro só vê os itens que '
                               'autorizou no sistema.'
                           : 'Permissões concedidas. Pode continuar para '
                               'analisar o armazenamento.',
@@ -198,6 +199,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                 ),
             ],
           ],
+          ),
         ),
       ),
     );

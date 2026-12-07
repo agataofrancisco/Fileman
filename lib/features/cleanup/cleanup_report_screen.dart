@@ -6,7 +6,7 @@ import 'package:livre/features/cleanup/cleanup_report_store.dart';
 /// Relatório de operações de limpeza da sessão atual.
 ///
 /// Mostra o histórico de operações (ficheiros grandes, duplicados, WhatsApp,
-/// limpeza de cache da LIVRE) registadas durante esta sessão.
+/// limpeza de cache da Espaceiro) registadas durante esta sessão.
 ///
 /// Honestidade de dados:
 /// - Só esta sessão: ao reiniciar a app, o histórico é perdido (sem persistência ainda).
@@ -72,7 +72,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
       case 'whatsapp':
         return 'WhatsApp';
       case 'own-cache':
-        return 'Cache da LIVRE';
+        return 'Cache da Espaceiro';
       default:
         return category;
     }
@@ -127,7 +127,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
           const SizedBox(height: 6),
           const Text(
             'As operações de limpeza (lixo, eliminação permanente, cache da '
-            'LIVRE) aparecem aqui após serem executadas.',
+            'Espaceiro) aparecem aqui após serem executadas.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
           ),
@@ -379,7 +379,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
           SizedBox(height: 6),
           Text(
             '• Este histórico é apenas da sessão atual. Ao reiniciar a app, '
-            'é perdido (a LIVRE ainda não guarda persistência).',
+            'é perdido (a Espaceiro ainda não guarda persistência).',
             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
           ),
           Text(
@@ -388,7 +388,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
           ),
           Text(
-            '• A LIVRE não elimina ficheiros pessoais sem confirmação do '
+            '• A Espaceiro não elimina ficheiros pessoais sem confirmação do '
             'utilizador e do sistema.',
             style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
           ),

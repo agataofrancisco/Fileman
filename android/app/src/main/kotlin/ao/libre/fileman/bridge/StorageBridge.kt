@@ -73,6 +73,7 @@ class StorageBridge private constructor(
             "queryMedia" -> {
                 val mediaType = call.argument<String>("mediaType")
                 val limit = call.argument<Int>("limit") ?: 200
+                val offset = call.argument<Int>("offset") ?: 0
                 val whatsappOnly = call.argument<Boolean>("whatsappOnly") ?: false
                 val relativePath = call.argument<String>("relativePath")
                 val minSizeBytes = call.argument<Number>("minSizeBytes")?.toLong()
@@ -81,6 +82,7 @@ class StorageBridge private constructor(
                 val items = mediaInventory.queryMedia(
                     mediaType = mediaType,
                     limit = limit,
+                    offset = offset,
                     whatsappOnly = whatsappOnly,
                     relativePath = relativePath,
                     minSizeBytes = minSizeBytes,
@@ -153,9 +155,8 @@ class StorageBridge private constructor(
             }
             "listInstalledApps" -> {
                 val includeSystem = call.argument<Boolean>("includeSystem") ?: false
-                val limit = call.argument<Int>("limit") ?: 200
                 Thread {
-                    val apps = installedApps.listApps(includeSystem, limit)
+                    val apps = installedApps.listApps(includeSystem)
                     val payload = apps.map {
                         mapOf(
                             "packageName" to it.packageName,
@@ -233,6 +234,110 @@ class StorageBridge private constructor(
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())
             }
+            "openAllFilesAccessSettings" -> {
+                permissions.openAllFilesAccessSettings()
+                result.success(null)
+            }
+            "openMedia" -> {
+                val uri = Uri.parse(call.argument<String>("uri") ?: "")
+                val mimeType = call.argument<String>("mimeType") ?: "*/*"
+                try {
+                    val viewUri = if (uri.scheme == "file") {
+                        androidx.core.content.FileProvider.getUriForFile(
+                            activity,
+                            "${activity.packageName}.files",
+                            File(uri.path ?: "")
+                        )
+                    } else uri
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(viewUri, mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    activity.startActivity(intent)
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("OPEN_FAILED", error.message ?: "Não há app para abrir este ficheiro", null)
+                }
+            }
+            "deleteSharedFiles" -> {
+                if (!permissions.isManageExternalStorageGranted()) {
+                    result.error("PERMISSION_DENIED", "O acesso completo foi revogado.", null)
+                    return
+                }
+                val roots = (activity.getSystemService(android.content.Context.STORAGE_SERVICE) as android.os.storage.StorageManager)
+                    .storageVolumes.mapNotNull { it.directory }.map { it.canonicalFile }
+                val results = (call.argument<List<String>>("uris") ?: emptyList()).map { rawUri ->
+                    val uri = Uri.parse(rawUri)
+                    val file = if (uri.scheme == "file") File(uri.path ?: "").canonicalFile else null
+                    val allowed = file != null && roots.any { root ->
+                        file.path.startsWith(root.path + File.separator) &&
+                            !file.path.contains("/Android/data/") &&
+                            !file.path.contains("/Android/obb/")
+                    }
+                    val deleted = allowed && file!!.isFile && file.delete()
+                    mapOf(
+                        "uri" to rawUri,
+                        "success" to deleted,
+                        "errorCode" to if (deleted) null else "NOT_DELETED",
+                        "errorMessage" to if (deleted) null else "Ficheiro não acessível ou eliminado.",
+                    )
+                }
+                result.success(results)
+            }
+            "queryAllSharedFiles" -> {
+                if (!permissions.isManageExternalStorageGranted()) {
+                    result.error("PERMISSION_DENIED", "Ativa o acesso a todos os ficheiros nas Definições.", null)
+                    return
+                }
+                result.success(null)
+                Thread {
+                    val mimeMap = android.webkit.MimeTypeMap.getSingleton()
+                    val storageManager = activity.getSystemService(android.content.Context.STORAGE_SERVICE) as android.os.storage.StorageManager
+                    val roots = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        storageManager.storageVolumes.mapNotNull { it.directory }
+                    } else {
+                        listOf(android.os.Environment.getExternalStorageDirectory())
+                    }.distinctBy { it.absolutePath }
+                    var batch = ArrayList<Map<String, Any?>>(250)
+                    fun emitPage(done: Boolean) {
+                        val payload = mapOf("items" to ArrayList(batch), "done" to done)
+                        batch = ArrayList(250)
+                        activity.runOnUiThread { channel.invokeMethod("onAllFilesPage", payload) }
+                    }
+                    try {
+                    roots.asSequence().flatMap { root ->
+                        root.walkTopDown().filter { it.isFile && it.canRead() }
+                    }.forEach { file ->
+                            val extension = file.extension.lowercase()
+                            val mime = mimeMap.getMimeTypeFromExtension(extension)
+                            val kind = when {
+                                mime?.startsWith("image/") == true -> "image"
+                                mime?.startsWith("video/") == true -> "video"
+                                mime?.startsWith("audio/") == true -> "audio"
+                                else -> "document"
+                            }
+                            val path = file.absolutePath
+                            batch.add(mapOf(
+                                "id" to path,
+                                "displayName" to file.name,
+                                "sizeBytes" to file.length(),
+                                "mimeType" to mime,
+                                "modifiedAt" to file.lastModified(),
+                                "uri" to android.net.Uri.fromFile(file).toString(),
+                                "relativePath" to path.removePrefix(roots.firstOrNull { path.startsWith(it.absolutePath) }?.absolutePath ?: "").trimStart('/'),
+                                "mediaKind" to kind,
+                                "sourceKind" to if (path.contains("/Android/media/com.whatsapp/", ignoreCase = true)) "whatsapp" else "all_files"
+                            ))
+                            if (batch.size >= 250) emitPage(false)
+                        }
+                        emitPage(true)
+                    } catch (error: Exception) {
+                        activity.runOnUiThread {
+                            channel.invokeMethod("onAllFilesPage", mapOf("error" to (error.message ?: "Falha ao percorrer armazenamento")))
+                        }
+                    }
+                }.start()
+            }
             "getVolumes" -> {
                 val volumes = StorageVolumeStats.getVolumes(activity.applicationContext)
                 result.success(
@@ -271,6 +376,7 @@ class StorageBridge private constructor(
                 val treeUriString = call.argument<String>("treeUri") ?: null
                 val parentDocumentUriString = call.argument<String>("parentDocumentUri") ?: null
                 val limit = call.argument<Int>("limit") ?: 200
+                val offset = call.argument<Int>("offset") ?: 0
                 val treeUri = if (treeUriString != null) Uri.parse(treeUriString) else lastTreeUri
                 if (treeUri == null) {
                     result.error("NO_TREE_URI", "Nenhuma árvore SAF selecionada", null)
@@ -282,7 +388,7 @@ class StorageBridge private constructor(
                 } else {
                     null
                 }
-                val items = safInventory.listChildren(treeUri, parentUri, limit)
+                val items = safInventory.listChildren(treeUri, parentUri, limit, offset)
                 result.success(items.map { safItemToMap(it) })
             }
             "safSupportsDelete" -> {

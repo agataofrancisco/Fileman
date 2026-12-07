@@ -29,7 +29,7 @@ class DashboardService {
 
   /// Agrupa ficheiros indexados por categoria para o dashboard.
   Future<List<StorageUsage>> getUsageByCategory() async {
-    final files = await repository.queryFiles(limit: 10000);
+    final files = await repository.queryFiles();
     final totalBytes = files.fold<int>(0, (sum, f) => sum + (f.sizeBytes ?? 0));
 
     final byCategory = <FileCategory, StorageUsage>{};
@@ -74,21 +74,27 @@ class DashboardService {
   Future<double> getCoveragePercent() async {
     final sources = await repository.listSources();
     if (sources.isEmpty) return 0.0;
-    final granted = sources.where((s) => s.permissionState == PermissionState.granted).length;
+    final granted = sources
+        .where((s) => s.permissionState == PermissionState.granted)
+        .length;
     return granted / sources.length;
   }
 
   FileCategory _categorizeFile(IndexedFile file) {
     // Usar sourceKind para WhatsApp
-    if (file.sourceKind == 'whatsapp_media') {
+    if (file.sourceKind == 'whatsapp_media' || file.sourceKind == 'whatsapp') {
       return FileCategory.whatsapp;
     }
     // Usar mediaKind
     switch (file.mediaKind) {
-      case MediaKind.image: return FileCategory.images;
-      case MediaKind.video: return FileCategory.videos;
-      case MediaKind.audio: return FileCategory.audio;
-      case MediaKind.document: return FileCategory.documents;
+      case MediaKind.image:
+        return FileCategory.images;
+      case MediaKind.video:
+        return FileCategory.videos;
+      case MediaKind.audio:
+        return FileCategory.audio;
+      case MediaKind.document:
+        return FileCategory.documents;
       case MediaKind.other:
         final mime = file.mime ?? '';
         if (mime.contains('image')) return FileCategory.images;

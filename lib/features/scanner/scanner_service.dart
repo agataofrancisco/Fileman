@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/storage_source.dart';
 import 'package:livre/domain/entities/storage_volume.dart';
+
 import 'storage_service.dart';
 
 /// Estado do scanner.
@@ -56,7 +58,7 @@ class ScannerService {
   bool get isPaused => _status == ScannerStatus.paused;
 
   /// Inicia ou retoma a varredura de todas as fontes autorizadas.
-  Future<void> scan({int limitPerSource = 500}) async {
+  Future<void> scan() async {
     if (_status == ScannerStatus.scanning) return;
 
     _status = ScannerStatus.scanning;
@@ -70,11 +72,9 @@ class ScannerService {
 
     try {
       // Fase 1: descoberta de fontes
-      _phaseController.add(ScannerPhaseResult(
-        phase: 'descoberta',
-        itemsSeen: 0,
-        itemsIndexed: 0,
-      ));
+      _phaseController.add(
+        ScannerPhaseResult(phase: 'descoberta', itemsSeen: 0, itemsIndexed: 0),
+      );
 
       final sources = await _discoverSources();
       await repository.setSources(sources);
@@ -88,23 +88,27 @@ class ScannerService {
           if (_status == ScannerStatus.cancelled) break;
         }
 
-        _phaseController.add(ScannerPhaseResult(
-          phase: 'metadados_${source.kind}',
-          itemsSeen: _seenCount,
-          itemsIndexed: _indexedCount,
-        ));
+        _phaseController.add(
+          ScannerPhaseResult(
+            phase: 'metadados_${source.kind}',
+            itemsSeen: _seenCount,
+            itemsIndexed: _indexedCount,
+          ),
+        );
 
-        await _indexSource(source, limitPerSource: limitPerSource);
+        await _indexSource(source);
       }
 
       if (_status != ScannerStatus.cancelled) {
         _status = ScannerStatus.completed;
-        _phaseController.add(ScannerPhaseResult(
-          phase: 'concluido',
-          itemsSeen: _seenCount,
-          itemsIndexed: _indexedCount,
-          completed: true,
-        ));
+        _phaseController.add(
+          ScannerPhaseResult(
+            phase: 'concluido',
+            itemsSeen: _seenCount,
+            itemsIndexed: _indexedCount,
+            completed: true,
+          ),
+        );
       }
     } catch (e) {
       _status = ScannerStatus.error;
@@ -143,60 +147,89 @@ class ScannerService {
   Future<List<StorageSource>> _discoverSources() async {
     final perms = await StorageService.checkMediaPermissions();
     final sources = <StorageSource>[];
+    final allFilesAccess =
+        await StorageService.isManageExternalStorageGranted();
 
-    if (perms['granted'] == true) {
-      sources.add(StorageSource(
-        id: 'mediastore_external',
-        kind: StorageSourceKind.mediaStore,
-        permissionState: PermissionState.granted,
-        coverage: 'full',
-      ));
-    } else if (perms['denied'] == true) {
-      sources.add(StorageSource(
-        id: 'mediastore_external',
-        kind: StorageSourceKind.mediaStore,
-        permissionState: PermissionState.denied,
-        coverage: 'none',
-      ));
-    } else {
-      sources.add(StorageSource(
-        id: 'mediastore_external',
-        kind: StorageSourceKind.mediaStore,
-        permissionState: PermissionState.limited,
-        coverage: 'partial',
-      ));
+    if (allFilesAccess) {
+      sources.add(
+        const StorageSource(
+          id: 'shared_storage_all_files',
+          kind: StorageSourceKind.allFiles,
+          permissionState: PermissionState.granted,
+          coverage: 'shared_storage_all_files',
+        ),
+      );
+      return sources;
     }
 
-    sources.add(StorageSource(
-      id: 'saf_tree',
-      kind: StorageSourceKind.saf,
-      permissionState: PermissionState.limited,
-      coverage: 'partial',
-    ));
+    if (perms['granted'] == true) {
+      sources.add(
+        StorageSource(
+          id: 'mediastore_external',
+          kind: StorageSourceKind.mediaStore,
+          permissionState: PermissionState.granted,
+          coverage: 'media_store_accessible',
+        ),
+      );
+    } else if (perms['denied'] == true) {
+      sources.add(
+        StorageSource(
+          id: 'mediastore_external',
+          kind: StorageSourceKind.mediaStore,
+          permissionState: PermissionState.denied,
+          coverage: 'none',
+        ),
+      );
+    } else {
+      sources.add(
+        StorageSource(
+          id: 'mediastore_external',
+          kind: StorageSourceKind.mediaStore,
+          permissionState: PermissionState.limited,
+          coverage: 'partial',
+        ),
+      );
+    }
+
+    sources.add(
+      StorageSource(
+        id: 'saf_tree',
+        kind: StorageSourceKind.saf,
+        permissionState: PermissionState.limited,
+        coverage: 'partial',
+      ),
+    );
 
     return sources;
   }
 
-  Future<void> _indexSource(StorageSource source, {int limitPerSource = 500}) async {
+  Future<void> _indexSource(StorageSource source) async {
     // A fonte SAF só é indexada quando o utilizador escolheu uma pasta.
     // Nesta fase, o scanner não tem uma árvore SAF associada; não fingir
     // cobertura que não existe.
-    if (source.kind != StorageSourceKind.mediaStore) {
-      _phaseController.add(ScannerPhaseResult(
-        phase: 'sem_pasta_${source.kind}',
-        itemsSeen: _seenCount,
-        itemsIndexed: _indexedCount,
-      ));
+    if (source.kind == StorageSourceKind.saf) {
+      _phaseController.add(
+        ScannerPhaseResult(
+          phase: 'sem_pasta_${source.kind}',
+          itemsSeen: _seenCount,
+          itemsIndexed: _indexedCount,
+        ),
+      );
       return;
     }
 
     try {
-      final items = await StorageService.queryMedia(
-        limit: limitPerSource,
-      );
-
       final indexed = <IndexedFile>[];
-      for (final item in items) {
+      final scannedIds = <String>{};
+      final Stream<Map<String, dynamic>> items;
+      if (source.kind == StorageSourceKind.allFiles) {
+        items = StorageService.queryAllSharedFiles();
+      } else {
+        items = StorageService.queryMediaPages(
+          mediaTypes: const ['image', 'video', 'audio', 'document'],
+        );
+      }
+      await for (final item in items) {
         if (_status == ScannerStatus.cancelled) break;
         if (_status == ScannerStatus.paused) {
           _awaitResume();
@@ -205,43 +238,67 @@ class ScannerService {
 
         _seenCount++;
         _bytesSeen += (item['sizeBytes'] as int? ?? 0);
+        scannedIds.add('file_${item['id']}');
 
-        indexed.add(IndexedFile(
-          id: 'file_${item['id']}',
-          sourceId: source.id,
-          contentUri: item['uri'] ?? '',
-          displayName: item['displayName'],
-          mime: item['mimeType'],
-          sizeBytes: item['sizeBytes'],
-          modifiedAt: item['modifiedAt'] != null
-              ? DateTime.fromMillisecondsSinceEpoch(item['modifiedAt'])
-              : null,
-          capturedAt: item['capturedAt'] != null
-              ? DateTime.fromMillisecondsSinceEpoch(item['capturedAt'])
-              : null,
-          addedAt: item['addedAt'] != null
-              ? DateTime.fromMillisecondsSinceEpoch(item['addedAt'])
-              : null,
-          width: item['width'],
-          height: item['height'],
-          durationMs: item['durationMs'],
-          mediaKind: _parseMediaKind(item['mediaKind']),
-          protected: false,
-          accessStatus: AccessStatus.accessible,
-          scanGeneration: _scanGeneration,
-          sourceKind: item['sourceKind'] as String?,
-          relativePath: item['relativePath'] as String?,
-        ));
+        indexed.add(
+          IndexedFile(
+            id: 'file_${item['id']}',
+            sourceId: source.id,
+            contentUri: item['uri'] ?? '',
+            displayName: item['displayName'],
+            mime: item['mimeType'],
+            sizeBytes: item['sizeBytes'],
+            modifiedAt: item['modifiedAt'] != null
+                ? DateTime.fromMillisecondsSinceEpoch(item['modifiedAt'])
+                : null,
+            capturedAt: item['capturedAt'] != null
+                ? DateTime.fromMillisecondsSinceEpoch(item['capturedAt'])
+                : null,
+            addedAt: item['addedAt'] != null
+                ? DateTime.fromMillisecondsSinceEpoch(item['addedAt'])
+                : null,
+            width: item['width'],
+            height: item['height'],
+            durationMs: item['durationMs'],
+            mediaKind: _parseMediaKind(item['mediaKind']),
+            protected: false,
+            accessStatus: AccessStatus.accessible,
+            scanGeneration: _scanGeneration,
+            sourceKind: item['sourceKind'] as String?,
+            relativePath: item['relativePath'] as String?,
+          ),
+        );
+
+        if (indexed.length >= 250) {
+          await repository.addFiles(indexed);
+          _indexedCount += indexed.length;
+          indexed.clear();
+          _phaseController.add(
+            ScannerPhaseResult(
+              phase: 'indexado_${source.kind}',
+              itemsSeen: _seenCount,
+              itemsIndexed: _indexedCount,
+            ),
+          );
+        }
       }
 
-      await repository.addFiles(indexed);
-      _indexedCount += indexed.length;
+      if (indexed.isNotEmpty) {
+        await repository.addFiles(indexed);
+        _indexedCount += indexed.length;
+      }
+      if (_status != ScannerStatus.cancelled) {
+        await repository.retainSourceFiles(source.id, scannedIds);
+      }
+      await repository.flush();
 
-      _phaseController.add(ScannerPhaseResult(
-        phase: 'indexado_${source.kind}',
-        itemsSeen: _seenCount,
-        itemsIndexed: _indexedCount,
-      ));
+      _phaseController.add(
+        ScannerPhaseResult(
+          phase: 'indexado_${source.kind}',
+          itemsSeen: _seenCount,
+          itemsIndexed: _indexedCount,
+        ),
+      );
     } catch (e) {
       _errorCount++;
     }
@@ -249,11 +306,16 @@ class ScannerService {
 
   MediaKind _parseMediaKind(dynamic value) {
     switch (value) {
-      case 'image': return MediaKind.image;
-      case 'video': return MediaKind.video;
-      case 'audio': return MediaKind.audio;
-      case 'document': return MediaKind.document;
-      default: return MediaKind.other;
+      case 'image':
+        return MediaKind.image;
+      case 'video':
+        return MediaKind.video;
+      case 'audio':
+        return MediaKind.audio;
+      case 'document':
+        return MediaKind.document;
+      default:
+        return MediaKind.other;
     }
   }
 
@@ -278,11 +340,13 @@ class ScannerService {
     _status = ScannerStatus.cancelled;
     _cancellationReason = reason;
     _statusController.add(_status);
-    _phaseController.add(ScannerPhaseResult(
-      phase: 'cancelado',
-      itemsSeen: _seenCount,
-      itemsIndexed: _indexedCount,
-    ));
+    _phaseController.add(
+      ScannerPhaseResult(
+        phase: 'cancelado',
+        itemsSeen: _seenCount,
+        itemsIndexed: _indexedCount,
+      ),
+    );
   }
 
   /// Reinicia o scanner do zero (limpa resultados parciais).

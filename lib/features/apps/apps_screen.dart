@@ -5,7 +5,7 @@ import 'app_storage_service.dart';
 /// Ecrã de aplicações e cache.
 ///
 /// Honestidade de dados:
-/// - Só a cache da própria LIVRE é medida e limpa diretamente.
+/// - Só a cache da própria Espaceiro é medida e limpa diretamente.
 /// - Para outras apps mostramos o tamanho do APK e atalhos para as definições
 ///   oficiais do Android. Dados/cache de terceiros exigiriam
 ///   `PACKAGE_USAGE_STATS`, permissão especial que não é solicitada.
@@ -106,11 +106,11 @@ class _AppsScreenState extends State<AppsScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF151B2A),
         title: const Text(
-          'Limpar cache da LIVRE?',
+          'Limpar cache da Espaceiro?',
           style: TextStyle(color: Colors.white),
         ),
         content: Text(
-          'Isto remove apenas ficheiros temporários da própria LIVRE '
+          'Isto remove apenas ficheiros temporários da própria Espaceiro '
           '(${AppStorageService.formatBytes(own.totalCacheBytes)}). '
           'Não apaga dados internos, definições nem ficheiros de outras '
           'aplicações.',
@@ -233,7 +233,7 @@ class _AppsScreenState extends State<AppsScreen> {
                   iconColor: const Color(0xFF60A5FA),
                   title: 'Chrome',
                   description:
-                      'A cache do Chrome é privada. A LIVRE abre apenas as '
+                      'A cache do Chrome é privada. A Espaceiro abre apenas as '
                       'definições oficiais do Android para que a possa gerir.',
                   buttonLabel: 'Abrir definições do Chrome',
                   onPressed: () => _openSettings(
@@ -303,7 +303,7 @@ class _AppsScreenState extends State<AppsScreen> {
           SizedBox(width: 12),
           Expanded(
             child: Text(
-              'A LIVRE não acede a dados privados nem à cache de outras '
+              'A Espaceiro não acede a dados privados nem à cache de outras '
               'aplicações. Mostramos o tamanho do APK e atalhos para as '
               'definições oficiais do Android. Para ler cache de terceiros '
               'seria necessária a permissão especial PACKAGE_USAGE_STATS, '
@@ -346,7 +346,7 @@ class _AppsScreenState extends State<AppsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'LIVRE (esta aplicação)',
+                      'Espaceiro (esta aplicação)',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
@@ -354,7 +354,7 @@ class _AppsScreenState extends State<AppsScreen> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'A única cache que a LIVRE pode limpar diretamente.',
+                      'A única cache que a Espaceiro pode limpar diretamente.',
                       style: TextStyle(
                         color: Color(0xFF94A3B8),
                         fontSize: 12,
@@ -410,7 +410,7 @@ class _AppsScreenState extends State<AppsScreen> {
                     () => _service.openAppSettings(
                       AppStorageService.ownPackage,
                     ),
-                    'as definições da LIVRE',
+                    'as definições da Espaceiro',
                   ),
                   icon: const Icon(Icons.settings_outlined, size: 18),
                   label: const Text('Definições'),
@@ -708,7 +708,7 @@ class _AppsScreenState extends State<AppsScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
-                  'LIVRE',
+                  'Espaceiro',
                   style: TextStyle(
                     color: Color(0xFFA78BFA),
                     fontSize: 9,
@@ -800,7 +800,7 @@ class _AppsScreenState extends State<AppsScreen> {
   Widget _buildFooter() {
     return const Text(
       'Tamanho do APK = base + splits. Dados e cache de outras apps não são '
-      'visíveis para a LIVRE. A limpeza de cache de terceiros é feita nas '
+      'visíveis para a Espaceiro. A limpeza de cache de terceiros é feita nas '
       'definições do Android. Nenhuma métrica é estimada ou inventada.',
       style: TextStyle(
         color: Color(0xFF64748B),

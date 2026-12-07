@@ -1,10 +1,12 @@
 package ao.libre.fileman.storage
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
@@ -66,6 +68,7 @@ class MediaStoreInventory(
     fun queryMedia(
         mediaType: String? = null,
         limit: Int = 200,
+        offset: Int = 0,
         whatsappOnly: Boolean = false,
         relativePath: String? = null,
         minSizeBytes: Long? = null,
@@ -83,6 +86,7 @@ class MediaStoreInventory(
                 queryCollection(
                     type = type,
                     limit = limit,
+                    offset = offset.coerceAtLeast(0),
                     whatsappOnly = whatsappOnly,
                     relativePath = relativePath,
                     minSizeBytes = minSizeBytes,
@@ -106,6 +110,7 @@ class MediaStoreInventory(
     private fun queryCollection(
         type: String,
         limit: Int,
+        offset: Int,
         whatsappOnly: Boolean,
         relativePath: String?,
         minSizeBytes: Long?,
@@ -197,20 +202,43 @@ class MediaStoreInventory(
         }
 
         val sortOrder = if (sortBySize) {
-            "${MediaStore.MediaColumns.SIZE} DESC"
+            "${MediaStore.MediaColumns.SIZE} DESC, ${MediaStore.MediaColumns._ID} DESC"
         } else {
-            "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+            "${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${MediaStore.MediaColumns._ID} DESC"
         }
 
         var cursor: Cursor? = null
         try {
-            cursor = resolver.query(
-                collectionUri,
-                buildProjection(type),
-                selectionBuilder.toString(),
-                selectionArgs.toTypedArray(),
-                sortOrder
-            )
+            cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val sortColumns = if (sortBySize) {
+                    arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns._ID)
+                } else {
+                    arrayOf(MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns._ID)
+                }
+                val queryArgs = Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selectionBuilder.toString())
+                    putStringArray(
+                        ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                        selectionArgs.toTypedArray()
+                    )
+                    putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, sortColumns)
+                    putInt(
+                        ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                        ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                    )
+                    putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+                    putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+                }
+                resolver.query(collectionUri, buildProjection(type), queryArgs, null)
+            } else {
+                resolver.query(
+                    collectionUri,
+                    buildProjection(type),
+                    selectionBuilder.toString(),
+                    selectionArgs.toTypedArray(),
+                    sortOrder
+                )
+            }
 
             if (cursor != null) {
                 val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
@@ -236,6 +264,9 @@ class MediaStoreInventory(
                 val heightIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
                 val durationIdx = cursor.getColumnIndex("duration")
 
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && offset > 0) {
+                    cursor.moveToPosition(offset - 1)
+                }
                 var count = 0
                 while (cursor.moveToNext() && count < limit) {
                     val id = if (idIdx >= 0) cursor.getString(idIdx) else ""

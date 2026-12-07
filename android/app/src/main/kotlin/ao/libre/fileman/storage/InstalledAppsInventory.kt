@@ -32,7 +32,7 @@ class InstalledAppsInventory(private val context: Context) {
         val updatedAtMs: Long?
     )
 
-    fun listApps(includeSystem: Boolean = false, limit: Int = 200): List<InstalledApp> {
+    fun listApps(includeSystem: Boolean = false): List<InstalledApp> {
         val packageManager = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -103,7 +103,7 @@ class InstalledAppsInventory(private val context: Context) {
                 .thenBy { it.label.lowercase() }
         )
 
-        return if (apps.size > limit) ArrayList(apps.subList(0, limit)) else apps
+        return apps
     }
 
     fun isPackageInstalled(packageName: String): Boolean {

@@ -1,4 +1,4 @@
-/// Ponto de entrada da aplicação LIVRE.
+/// Ponto de entrada da aplicação Espaceiro.
 /// Scaffold principal com DI (Riverpod) e navegação (go_router).
 library livre.app;
 

@@ -86,7 +86,8 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
     fun listChildren(
         treeUri: Uri,
         parentDocumentUri: Uri? = null,
-        limit: Int = 200
+        limit: Int = 200,
+        offset: Int = 0
     ): List<SafItem> {
         val resolver = context.contentResolver
         val items = ArrayList<SafItem>()
@@ -119,7 +120,8 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
                 projection,
                 null,
                 null,
-                "${DocumentsContract.Document.COLUMN_LAST_MODIFIED} DESC"
+                "${DocumentsContract.Document.COLUMN_LAST_MODIFIED} DESC, " +
+                    "${DocumentsContract.Document.COLUMN_DOCUMENT_ID} ASC"
             )
             if (cursor != null) {
                 val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -128,6 +130,7 @@ class SafDocumentTreeInventory(private val activity: Activity, private val conte
                 val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                 val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
+                if (offset > 0) cursor.moveToPosition(offset - 1)
                 var count = 0
                 while (cursor.moveToNext() && count < limit) {
                     val docId = if (idIdx >= 0) cursor.getString(idIdx) else ""

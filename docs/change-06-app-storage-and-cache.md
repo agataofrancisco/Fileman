@@ -102,3 +102,11 @@ que o Android não permite sem permissões especiais.
 - A limpeza da cache da LIVRE pode remover temporariamente imagens em cache da
   própria UI; é seguro e não afeta dados do utilizador.
 - O repositório de inventário continua apenas em memória até o Drift ser gerado.
+
+## Atualização — change `improve-storage-cleanup-flow`
+- O acesso de utilização (`PACKAGE_USAGE_STATS`) passou a ser **opcional**: o
+  utilizador pode concedê-lo nas Definições para ver a cache de outras apps.
+  Sem autorização, a métrica mostra **Indisponível** (nunca zero) e a lista
+  continua ordenável pelo tamanho conhecido/APK.
+- O ecrã "Aplicações e cache" foi convertido para o sistema visual claro quente.
+

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
-import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Ecrã de ficheiros grandes — lista ordenada por tamanho.
@@ -90,57 +90,35 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF151B2A),
-        title: const Text(
-          'Enviar para a fila de revisão',
-          style: TextStyle(color: Colors.white),
-        ),
+        title: const Text('Rever seleção'),
         content: Text(
-          '${_selected.length} ficheiro(s) serão adicionados à fila de revisão '
-          '(${_formatBytes(_selectedBytes)}). Na fila, pode rever e confirmar '
-          'a eliminação em conjunto com outros itens.',
-          style: const TextStyle(color: Color(0xFF94A3B8)),
+          '${_selected.length} ficheiro(s) (${_formatBytes(_selectedBytes)}) '
+          'vão abrir na revisão, um a um. Nada é eliminado sem confirmação.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancelar'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(context, true),
-            icon: const Icon(Icons.receipt_long),
-            label: const Text('Adicionar à revisão'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF8B5CF6),
-            ),
+            icon: const Icon(Icons.visibility_outlined),
+            label: const Text('Abrir revisão'),
           ),
         ],
       ),
     );
     if (confirmed != true) return;
 
-    final items = <PendingCleanupItem>[];
-    for (final id in _selected) {
-      final file = _files.where((f) => f.id == id).firstOrNull;
-      if (file == null) continue;
-      items.add(
-        PendingCleanupItem(
-          id: file.id,
-          displayName: file.displayName ?? 'sem nome',
-          mime: file.mime,
-          sizeBytes: file.sizeBytes,
-          contentUri: file.contentUri,
-          category: 'large_files',
-          source: 'Ficheiros grandes',
-        ),
-      );
-    }
-
-    if (!mounted) return;
-    if (items.isNotEmpty) {
-      CleanupReportStore.shared.addAllPending(items);
-    }
-    context.push('/review');
+    final ids = _files
+        .where((file) => _selected.contains(file.id))
+        .map((file) => file.id)
+        .toList();
+    if (ids.isEmpty || !mounted) return;
+    context.push(
+      '/review/context',
+      extra: {'title': 'Ficheiros grandes', 'fileIds': ids},
+    );
   }
 
   String _formatDate(DateTime? date) {
@@ -151,10 +129,7 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ficheiros grandes'),
-        backgroundColor: const Color(0xFF0B0F19),
-      ),
+      appBar: AppBar(title: const Text('Ficheiros grandes')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -166,13 +141,18 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                       padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          const Text('Mínimo: ', style: TextStyle(color: Color(0xFF94A3B8))),
+                          const Text(
+                            'Mínimo: ',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
                           Text('$_minSizeMB MB',
                               style: const TextStyle(
-                                  fontWeight: FontWeight.bold, color: Color(0xFF8B5CF6))),
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.orange)),
                           const Spacer(),
                           Text('${_files.length} ficheiros encontrados',
-                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+                              style: const TextStyle(
+                                  color: AppColors.textMuted, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -180,7 +160,7 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                       child: _files.isEmpty
                           ? const Center(
                               child: Text('Nenhum ficheiro grande encontrado',
-                                  style: TextStyle(color: Color(0xFF94A3B8))),
+                                  style: TextStyle(color: AppColors.textSecondary)),
                             )
                           : ListView.builder(
                               itemCount: _files.length,
@@ -191,7 +171,7 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                                     uri: file.contentUri,
                                     size: 48,
                                     fallbackIcon: Icons.insert_drive_file,
-                                    fallbackColor: Colors.grey,
+                                    fallbackColor: AppColors.textMuted,
                                   ),
                                   title: Text(file.displayName ?? 'sem nome',
                                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -200,19 +180,25 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                                     children: [
                                       Text(
                                         '${_formatBytes(file.sizeBytes ?? 0)} • ${file.sourceKind ?? 'desconhecido'}',
-                                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                                        style: const TextStyle(
+                                            color: AppColors.textMuted,
+                                            fontSize: 12),
                                       ),
                                       Text(_formatDate(file.modifiedAt),
-                                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+                                          style: const TextStyle(
+                                              color: AppColors.textMuted,
+                                              fontSize: 11)),
                                       if (file.protected)
                                         const Text('Protegido',
-                                            style: TextStyle(color: Color(0xFFF59E0B), fontSize: 10)),
+                                            style: TextStyle(
+                                                color: AppColors.warning,
+                                                fontSize: 10)),
                                     ],
                                   ),
                                   trailing: Checkbox(
                                     value: _selected.contains(file.id),
                                     onChanged: (_) => _toggle(file),
-                                    activeColor: const Color(0xFF8B5CF6),
+                                    activeColor: AppColors.orange,
                                   ),
                                   onTap: () => _toggle(file),
                                   onLongPress: () {
@@ -234,8 +220,8 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 decoration: const BoxDecoration(
-                  color: Color(0xFF151B2A),
-                  border: Border(top: BorderSide(color: Color(0xFF1E293B))),
+                  color: AppColors.surface,
+                  border: Border(top: BorderSide(color: AppColors.border)),
                 ),
                 child: Row(
                   children: [
@@ -251,7 +237,7 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                           Text(
                             _formatBytes(_selectedBytes),
                             style: const TextStyle(
-                              color: Color(0xFF94A3B8),
+                              color: AppColors.textSecondary,
                               fontSize: 12,
                             ),
                           ),
@@ -263,13 +249,10 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
                       child: const Text('Limpar'),
                     ),
                     const SizedBox(width: 8),
-                    ElevatedButton.icon(
+                    FilledButton.icon(
                       onPressed: _confirmTrash,
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Mover para lixo'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFEF4444),
-                      ),
+                      icon: const Icon(Icons.visibility_outlined),
+                      label: const Text('Rever seleção'),
                     ),
                   ],
                 ),
@@ -283,9 +266,9 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.error_outline, size: 64, color: Color(0xFFEF4444)),
+          const Icon(Icons.error_outline, size: 64, color: AppColors.error),
           const SizedBox(height: 16),
-          Text('Erro: $_error', style: const TextStyle(color: Color(0xFFEF4444))),
+          Text('Erro: $_error', style: const TextStyle(color: AppColors.error)),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _loadLargeFiles,
@@ -299,26 +282,25 @@ class _LargeFilesScreenState extends State<LargeFilesScreen> {
 
   Widget _buildPreviewDialog(IndexedFile file) {
     return AlertDialog(
-      backgroundColor: const Color(0xFF151B2A),
-      title: Text(file.displayName ?? 'sem nome', style: const TextStyle(color: Colors.white)),
+      title: Text(file.displayName ?? 'sem nome'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Tamanho: ${_formatBytes(file.sizeBytes ?? 0)}',
-              style: const TextStyle(color: Color(0xFF94A3B8))),
+              style: const TextStyle(color: AppColors.textSecondary)),
           Text('MIME: ${file.mime ?? 'desconhecido'}',
-              style: const TextStyle(color: Color(0xFF94A3B8))),
+              style: const TextStyle(color: AppColors.textSecondary)),
           Text('Modificado: ${_formatDate(file.modifiedAt)}',
-              style: const TextStyle(color: Color(0xFF94A3B8))),
+              style: const TextStyle(color: AppColors.textSecondary)),
           Text('Fonte: ${file.sourceKind ?? 'desconhecido'}',
-              style: const TextStyle(color: Color(0xFF94A3B8))),
+              style: const TextStyle(color: AppColors.textSecondary)),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Fechar', style: TextStyle(color: Color(0xFF8B5CF6))),
+          child: const Text('Fechar'),
         ),
       ],
     );

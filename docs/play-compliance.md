@@ -11,10 +11,13 @@
   (maxSdk 32, legado): listagem de média partilhada via MediaStore.
 - `INTERNET`: gateway Jev/TypeSafe (opcional, opt-in) e download do modelo OCR
   do ML Kit na primeira utilização.
+- `PACKAGE_USAGE_STATS` (opcional): declarada apenas para medir cache/dados de
+  outras apps. É uma permissão especial que o utilizador concede manualmente nas
+  Definições do Android; a app deteta a ausência do acesso e mostra
+  **Indisponível** em vez de zero. Nunca lê conteúdo privado de outras apps.
 - **Não usadas (por princípio de least privilege e política Play):**
-  `QUERY_ALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE`, `PACKAGE_USAGE_STATS`,
-  `AccessibilityService`. Visibilidade de apps via `<queries>` (MAIN/LAUNCHER)
-  apenas.
+  `QUERY_ALL_PACKAGES`, `AccessibilityService`. Visibilidade de apps via
+  `<queries>` (MAIN/LAUNCHER) apenas.
 
 ## Políticas a verificar — estado
 - Acesso a fotos/vídeos: via MediaStore com permissão just-in-time. ✅

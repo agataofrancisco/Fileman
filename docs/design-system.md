@@ -1,37 +1,46 @@
-# Design System — LIVRE
+# Design System — Espaceiro (LIVRE)
 
-Identidade provisória: **LIVRE**. Dark-first por defeito. Light theme opcional numa fase posterior.
+Identidade provisória: **Espaceiro**. Sistema visual claro e quente: fundo branco
+quente, texto preto, laranja reservado à identidade e à seleção. Sem gradientes,
+ilustrações genéricas ou cartões decorativos. O tema da aplicação é sempre claro
+(`ThemeMode.light`).
 
 ## Tokens de cor (pt-AO microcopy, sem promessas enganosas)
 
-| Token | Uso | Cor (dark) | Contraste |
-|-------|-----|------------|-----------|
-| `background` | Fundo ecrãs | Quase preto / navy (`#0B0F19`) | — |
-| `surface` | Cartões | Azul-carvão (`#151B2A`) | ≥ 4.5:1 vs texto |
-| `primary` | Violeta/lavanda primária | `#8B5CF6` | ≥ 4.5:1 texto branco |
-| `primary_container` | Estados selecionados | `#3B0764` | — |
-| `success` | Confirmação, recuperável | Verde (`#22C55E`) | — |
-| `warning` | Avisos, cache | Âmbar (`#F59E0B`) | — |
-| `error` | Apenas operações destrutivas | Vermelho (`#EF4444`) | — |
-| `text_primary` | Texto principal | `#FFFFFF` | — |
-| `text_secondary` | Texto secundário | `#94A3B8` | ≥ 3:1 |
-| `text_muted` | Legendos, cobertura | `#64748B` | ≥ 3:1 |
-| `border` | Divisórias | `#1E293B` | — |
-| `danger_destructive` | Botão eliminação irreversível | Vermelho apenas no botão de ação | — |
+| Token | Uso | Cor | Contraste |
+|-------|-----|-----|-----------|
+| `background` | Fundo ecrãs | Branco quente `#F7F3EC` | — |
+| `surface` | Cartões e barras | `#FFFDF9` | ≥ 4.5:1 vs texto |
+| `surface_muted` | Poços, chips, estados | `#EFE8DE` | — |
+| `text_primary` | Texto principal | `#14110E` | ≥ 12:1 vs fundo |
+| `text_secondary` | Texto secundário | `#6B6258` | ≥ 4.5:1 |
+| `text_muted` | Legendas, cobertura | `#988F84` | ≥ 3:1 |
+| `orange` | Identidade e seleção | `#F26B21` | Elementos grandes/ícones |
+| `orange_soft` | Fundo de seleção | `#FFE7D8` | Texto escuro por cima |
+| `border` | Divisórias | `#E4DCD0` | — |
+| `success` | Confirmação, recuperável | `#2E7D4F` | ≥ 4.5:1 |
+| `warning` | Avisos, cache | `#B26A00` | ≥ 4.5:1 |
+| `error` | Apenas operações destrutivas | `#B3261E` | ≥ 4.5:1 |
+
+O laranja nunca é o único sinal de seleção: cada item selecionado mostra também
+uma marca explícita (visto) e um estado anunciado ao leitor de ecrã.
 
 ## Tipografia
-- Família: Inter (regular 400, bold 700). Texto escalado respeitado.
-- Títulos ecrã: `headlineMedium` / `headlineSmall`.
-- Labels cartão: `bodyLarge` ou `titleMedium`.
-- Microcopy estados: `bodyMedium`.
+- Tipografia de grande escala; texto escalado (font scale) respeitado.
+- Espaço livre no Início: `displayLarge` (~56sp, peso 800).
+- Títulos de secção: `headlineMedium` / `headlineLarge`.
+- Labels de cartão: `titleLarge` ou `titleMedium`.
+- Microcopy de estados: `bodyMedium` / `bodySmall`.
 
 ## Espaçamento, radius, elevação
-- Espaçamento base: 8px grid (4, 8, 12, 16, 20, 24, 32).
-- Radius cartões: 12px (médio), 16px (ecrã cheio).
-- Elevação: 0 (cartões superfície), 1–2 (tooltips/bottom sheets), 4 (dialogs).
+- Espaçamento base: grelha de 8 (4, 8, 12, 16, 20, 24, 32, 48).
+- Radius: 12–14 para cartões pequenos, 18–20 para entradas e folhas.
+- Elevação: 0; a hierarquia vem do contraste, dos separadores e da tipografia.
 
 ## Estados obrigatórios em ecrãs de dados
-`initial`, `loading`, `partial`, `success`, `empty`, `permission_denied`, `permission_limited`, `offline`, `error`, `retrying`, `cancelled`, `unsupported` (capacidade não disponível).
+`initial`, `loading`, `partial`, `success`, `empty`, `permission_denied`,
+`permission_limited`, `offline`, `error`, `retrying`, `cancelled`,
+`unsupported` (capacidade não disponível).
 
 ## Componentes reutilizáveis
 - `StorageUsageCard` — total/utilizado/disponível por volume, barra proporcional.
@@ -54,11 +63,17 @@ Identidade provisória: **LIVRE**. Dark-first por defeito. Light theme opcional 
 - Contraste WCAG AA mínimo.
 - Suporte a leitor de ecrã (TalkBack).
 - Texto escalado (font scale).
+- Seleção identificável sem depender apenas da cor.
 - Modo offline e permissão parcial comunicados de forma clara.
 
 ## Microcopy PT-AO
-Não usar promessas enganosas como «todos os ficheiros» ou «cache privada eliminada». Usar «ficheiros a que tenho acesso», «cache reportada», «espaço observado».
+Não usar promessas enganosas como «todos os ficheiros» ou «cache privada
+eliminada». Usar «ficheiros a que tenho acesso», «cache reportada», «espaço
+observado». Quando uma métrica não está disponível, mostrar **Indisponível**, nunca
+zero.
 
 ## Navegação (mapeamento)
-`Onboarding -> Permissões -> Dashboard -> Análise -> Resultados -> Categoria -> Pré-visualização/Seleção -> Revisão -> Confirmação do sistema -> Relatório`.
-Vias laterais: `WhatsApp`, `Duplicados`, `Aplicações e cache`, `Classificação inteligente`, `Definições/Privacidade`.
+`Início -> Análise -> Para rever -> Biblioteca -> Revisão contextual -> Confirmação
+do sistema -> Relatório`.
+Vias laterais: `WhatsApp`, `Ficheiros grandes`, `Aplicações e cache`,
+`Classificação inteligente`, `Definições/Privacidade`.

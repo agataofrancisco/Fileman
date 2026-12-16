@@ -22,8 +22,11 @@ A LIVRE é **privacy-first e offline-first**:
 - Não lê conversas, mensagens nem bases de dados do WhatsApp; apenas acede a
   ficheiros de média que o Android indexou via MediaStore, com permissão do
   utilizador.
-- Não solicita `MANAGE_EXTERNAL_STORAGE`, `QUERY_ALL_PACKAGES`,
-  `PACKAGE_USAGE_STATS` nem serviços de acessibilidade.
+- Não solicita `QUERY_ALL_PACKAGES` nem serviços de acessibilidade. O acesso de
+  utilização (`PACKAGE_USAGE_STATS`) é opcional: só é usado para medir a cache de
+  outras aplicações depois de o utilizador o conceder explicitamente nas
+  Definições do Android. Sem essa autorização, a aplicação mostra
+  **Indisponível** e não apresenta zero como se fosse uma medição.
 
 ## 3. Dados que a aplicação acede (apenas no dispositivo)
 
@@ -33,6 +36,7 @@ A LIVRE é **privacy-first e offline-first**:
 | WhatsApp media (via MediaStore) | Imagens/vídeos/áudio/indexados do WhatsApp | Gestão de média do WhatsApp | Não (exceto consentimento explícito no Jev) |
 | Cache/dados da própria LIVRE | `cacheDir`, `externalCacheDir`, `filesDir`, APK da própria app | Medir e limpar apenas a cache da LIVRE | Não |
 | Aplicações instaladas | Lista de apps com lançador (via `<queries>`), tamanho do APK | Ecrã "Aplicações e cache" | Não |
+| Acesso de utilização (opcional) | Estatísticas de armazenamento agregadas por app (cache/dados), após autorização nas Definições | Medir cache de outras apps com consentimento | Não |
 | URI de conteúdo selecionado | Ficheiro escolhido pelo utilizador para OCR | Extrair texto localmente (ML Kit) | Não (exceto consentimento explícito no Jev) |
 
 ## 4. Classificação de documentos (OCR local)

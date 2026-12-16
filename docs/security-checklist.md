@@ -40,10 +40,10 @@
     * Changes 05 a 10 marcadas `PENDING_DEVICE_VALIDATION` enquanto o dispositivo físico estiver desconectado.
 
 ## Hardening do manifesto e build
-- [x] `AndroidManifest.xml`: escopo mínimo de permissões; `INTERNET` justificado (gateway Jev + modelo ML Kit); sem `QUERY_ALL_PACKAGES`/`MANAGE_EXTERNAL_STORAGE`/`PACKAGE_USAGE_STATS`/`AccessibilityService`.
+- [x] `AndroidManifest.xml`: escopo mínimo de permissões; `INTERNET` justificado (gateway Jev + modelo ML Kit); sem `QUERY_ALL_PACKAGES`/`AccessibilityService`. O acesso de utilização (`PACKAGE_USAGE_STATS`) é opcional, usado só para medir cache de outras apps e concedido pelo utilizador nas Definições do Android.
 - [x] `build.gradle.kts` (app): `minifyEnabled true` / `shrinkResources true` em release com `proguard-rules.pro`; `compileSdk = targetSdk = 36`; `minSdk = 24`.
 - [x] `proguard-rules.pro`: mantém Flutter, plugins (go_router, permission_handler, google_ml_kit), ML Kit e classes próprias.
-- [x] Tema dark-first (`values-night`) e ecrã de lançamento (`LaunchTheme`).
+- [x] Sistema visual claro (branco quente) em toda a app; `values-night` usa o mesmo `LaunchTheme` claro para evitar um flash escuro.
 - [x] Privacy policy em pt-AO: `docs/privacy-policy-pt-AO.md`.
 - [x] Conformidade Play atualizada: `docs/play-compliance.md`.
 

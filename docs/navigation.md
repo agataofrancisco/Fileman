@@ -1,30 +1,42 @@
-# Navegação — LIVRE
+# Navegação — Espaceiro (LIVRE)
 
 ## Fluxo principal
-Onboarding → Permissões → Dashboard → Análise → Resultados → Categoria → Pré-visualização/Seleção → Revisão → Confirmação do sistema → Relatório
+Início → Análise → Para rever → Biblioteca → Revisão contextual → Confirmação do sistema → Relatório
 
-## Vias laterais (bottom sheets ou ecrãs dedicados)
-- WhatsApp (media acessível)
-- Duplicados (grupos exatos/semelhantes)
-- Aplicações e cache (estatísticas + intents do SO)
+O Início abre com o espaço livre, o acesso ao WhatsApp, **Para rever** e **Todos os
+ficheiros**. A última análise concluída é mostrada mesmo offline; a análise em
+curso apresenta progresso sem bloquear a navegação.
+
+## Vias laterais
+- WhatsApp (tipos, meses, comprovativos por ano e correção local da data)
+- Ficheiros grandes
+- Aplicações e cache
 - Classificação inteligente (Jev beta, opt-in)
-- Definições/Privacidade (idioma, tema, exclusões, consentimento)
+- Definições/Privacidade
 
-## Rotas go_router (sugestão)
-- `/` — Dashboard
-- `/onboarding` — Boas-vindas
-- `/permissions` — Centro de permissões
-- `/scan` — Análise (progresso por fase)
-- `/results` — Resultados (categorias)
-- `/results/:category` — Lista de ficheiros por categoria
-- `/large-files` — Ficheiros grandes (ordenação por tamanho)
-- `/whatsapp` — Media WhatsApp (pastas por tamanho, filtros, seleção)
-- `/duplicates` — Grupos de duplicados
-- `/apps` — Aplicações e cache
-- `/classification` — Classificação Jev
-- `/review` — Revisão da seleção
-- `/cleanup-report` — Relatório pós-operação
-- `/settings` — Definições
+## Rotas go_router
+| Rota | Ecrã |
+|------|------|
+| `/` e `/dashboard` | Início (`HomeScreen`; `/dashboard` é alias legado) |
+| `/onboarding` | Boas-vindas (placeholder) |
+| `/permissions` | Centro de permissões |
+| `/scan` | Análise (progresso por fase) |
+| `/results` | Início (compatibilidade) |
+| `/library` | Biblioteca com categorias, filtros e ordenação |
+| `/review/context` | Revisão contextual (item atual, deslize, desfazer) |
+| `/review` | Fila de revisão legada |
+| `/cleanup-report` | Relatório pós-operação |
+| `/whatsapp` | Hub WhatsApp agrupado por mês |
+| `/whatsapp/folders` | Gestor de pastas WhatsApp (legado) |
+| `/whatsapp/review-images` | Revisão visual de imagens WhatsApp |
+| `/large-files` e `/results/largeFiles` | Ficheiros grandes |
+| `/duplicates` | Grupos de duplicados |
+| `/results/:category` | Explorador por categoria (legado) |
+| `/apps` | Aplicações e cache |
+| `/classification` | OCR local e classificação (aceita `uri`/`fileId`) |
+| `/settings` | Definições (placeholder) |
 
 ## Estados por ecrã
-Todos os ecrãs de dados devem renderizar: `initial`, `loading`, `partial`, `success`, `empty`, `permission_denied`, `permission_limited`, `offline`, `error`, `retrying`, `cancelled`, `unsupported`.
+Todos os ecrãs de dados devem renderizar: `initial`, `loading`, `partial`,
+`success`, `empty`, `permission_denied`, `permission_limited`, `offline`, `error`,
+`retrying`, `cancelled`, `unsupported`.

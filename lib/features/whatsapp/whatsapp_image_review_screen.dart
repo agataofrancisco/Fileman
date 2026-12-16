@@ -1,8 +1,9 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/features/whatsapp/whatsapp_media_service.dart';
@@ -174,7 +175,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
               ? 'Rever imagens'
               : 'Rever ficheiros',
         ),
-        backgroundColor: const Color(0xFF0B0F19),
+        backgroundColor: AppColors.background,
         actions: [
           IconButton(
             tooltip: 'Desfazer última escolha',
@@ -208,7 +209,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
           const Text(
             'O tempo depende da quantidade de imagens e das permissões do Android.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8)),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -233,23 +234,23 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
     ),
   );
 
-  Widget _buildEmpty() => Center(
+  Widget _buildEmpty() => const Center(
     child: Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.photo_library_outlined, size: 56),
-          const SizedBox(height: 16),
-          const Text(
+          Icon(Icons.photo_library_outlined, size: 56),
+          SizedBox(height: 16),
+          Text(
             'Nenhum ficheiro do WhatsApp apareceu nesta pasta.',
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
-          const Text(
+          SizedBox(height: 12),
+          Text(
             'Confirma o acesso ao armazenamento para mostrar a média não indexada.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8)),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -282,11 +283,11 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
               children: [
                 Text(
                   'Guardadas: $_kept',
-                  style: const TextStyle(color: Color(0xFF22C55E)),
+                  style: const TextStyle(color: AppColors.success),
                 ),
                 Text(
                   'Para rever: ${_toDelete.length}',
-                  style: const TextStyle(color: Color(0xFFEF4444)),
+                  style: const TextStyle(color: AppColors.error),
                 ),
               ],
             ),
@@ -295,7 +296,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
               const Text(
                 'Acesso parcial: só aparecem os ficheiros autorizados no Android.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFFF59E0B), fontSize: 12),
+                style: TextStyle(color: AppColors.warning, fontSize: 12),
               ),
             Expanded(
               child: Center(
@@ -324,7 +325,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
                       angle: (_dragX / 1800).clamp(-0.12, 0.12),
                       child: Card(
                         clipBehavior: Clip.antiAlias,
-                        color: const Color(0xFF151B2A),
+                        color: AppColors.surface,
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -338,7 +339,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
                                   fallbackIcon: item.isVideo
                                       ? Icons.video_file_outlined
                                       : Icons.image_outlined,
-                                  fallbackColor: const Color(0xFF8B5CF6),
+                                  fallbackColor: AppColors.orange,
                                   borderRadius: 0,
                                 ),
                               ),
@@ -364,8 +365,8 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: dragLabel == 'ELIMINAR'
-                                        ? const Color(0xFFEF4444)
-                                        : const Color(0xFF22C55E),
+                                        ? AppColors.error
+                                        : AppColors.success,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -395,7 +396,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
               '${_formatBytes(item.sizeBytes)} • ${item.relativePath ?? 'WhatsApp'}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 10),
             Row(
@@ -406,7 +407,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
                     icon: const Icon(Icons.delete_outline),
                     label: const Text('Eliminar'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFEF4444),
+                      foregroundColor: AppColors.error,
                     ),
                   ),
                 ),
@@ -417,8 +418,8 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
                     icon: const Icon(Icons.bookmark_outline),
                     label: const Text('Guardar'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF22C55E),
-                      foregroundColor: Colors.black,
+                      backgroundColor: AppColors.success,
+                      foregroundColor: Colors.white,
                     ),
                   ),
                 ),
@@ -428,7 +429,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
             const Text(
               'Desliza para a esquerda para eliminar; para a direita para guardar.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
             ),
           ],
         ),
@@ -445,7 +446,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
           const Icon(
             Icons.check_circle_outline,
             size: 64,
-            color: Color(0xFF22C55E),
+            color: AppColors.success,
           ),
           const SizedBox(height: 16),
           Text('${_images.length} ficheiros revistos'),
@@ -470,7 +471,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
           const Text(
             'As escolhas para guardar só significam manter os ficheiros onde estão. Nada é apagado aqui.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
         ],
       ),

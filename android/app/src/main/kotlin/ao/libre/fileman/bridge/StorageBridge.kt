@@ -153,17 +153,30 @@ class StorageBridge private constructor(
                 appStats.openSystemStorageSettings()
                 result.success(null)
             }
+            "hasUsageAccess" -> {
+                result.success(appStats.hasUsageAccess())
+            }
+            "openUsageAccessSettings" -> {
+                appStats.openUsageAccessSettings()
+                result.success(null)
+            }
+            "openTrash" -> {
+                result.success(appStats.openTrash())
+            }
             "listInstalledApps" -> {
                 val includeSystem = call.argument<Boolean>("includeSystem") ?: false
                 Thread {
                     val apps = installedApps.listApps(includeSystem)
                     val payload = apps.map {
+                        val cache = appStats.getCacheInfo(it.packageName)
                         mapOf(
                             "packageName" to it.packageName,
                             "label" to it.label,
                             "versionName" to it.versionName,
                             "isSystem" to it.isSystem,
                             "apkSizeBytes" to it.apkSizeBytes,
+                            "cacheBytes" to cache.cacheBytes,
+                            "cacheSource" to cache.source,
                             "installedAtMs" to it.installedAtMs,
                             "updatedAtMs" to it.updatedAtMs
                         )

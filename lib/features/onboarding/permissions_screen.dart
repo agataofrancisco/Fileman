@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
 /// Ecrã de permissões just-in-time (JIT).
@@ -58,10 +59,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Permissões de armazenamento'),
-        backgroundColor: const Color(0xFF0B0F19),
-      ),
+      appBar: AppBar(title: const Text('Permissões de armazenamento')),
       body: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -71,9 +69,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
             const Text(
               'Aceder aos seus ficheiros',
               style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF8B5CF6),
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 12),
@@ -81,13 +79,17 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
               'A Espaceiro precisa de permissão para listar os ficheiros a que tem '
               'acesso autorizado no dispositivo. Isto inclui imagens, vídeos e '
               'áudios partilhados via MediaStore.',
-              style: TextStyle(color: Color(0xFF94A3B8), height: 1.5),
+              style: TextStyle(color: AppColors.textSecondary, height: 1.5),
             ),
             const SizedBox(height: 24),
 
             // Explicação do que é e não é acedido
             Card(
-              color: const Color(0xFF151B2A),
+              color: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColors.border),
+              ),
               child: const Padding(
                 padding: EdgeInsets.all(16),
                 child: Column(
@@ -103,7 +105,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     SizedBox(height: 16),
                     Text(
                       'O que a Espaceiro NÃO acede:',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEF4444)),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.error),
                     ),
                     SizedBox(height: 8),
                     Text('• Conversas ou bases de dados privadas do WhatsApp'),
@@ -135,7 +137,10 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
               const SizedBox(height: 8),
               Text(
                 'Nível da API Android: ${_permissions!['apiLevel']}',
-                style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 12,
+                ),
               ),
               const SizedBox(height: 20),
 
@@ -151,8 +156,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                               'analisar o armazenamento.',
                       style: TextStyle(
                         color: _permissions!['limited'] == true
-                            ? const Color(0xFFF59E0B)
-                            : const Color(0xFF22C55E),
+                            ? AppColors.warning
+                            : AppColors.success,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -174,7 +179,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     if (_permissions!['denied'] == true) ...[
                       const Text(
                         'Algumas permissões foram negadas. A app funcionará em modo limitado.',
-                        style: TextStyle(color: Color(0xFFF59E0B)),
+                        style: TextStyle(color: AppColors.warning),
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -222,10 +227,10 @@ class _PermissionRow extends StatelessWidget {
   });
 
   Color get _color {
-    if (granted) return Colors.green;
-    if (limited) return Colors.amber;
-    if (denied) return Colors.red;
-    return Colors.amber;
+    if (granted) return AppColors.success;
+    if (limited) return AppColors.warning;
+    if (denied) return AppColors.error;
+    return AppColors.warning;
   }
 
   String get _status {

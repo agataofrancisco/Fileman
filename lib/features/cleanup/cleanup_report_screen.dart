@@ -1,6 +1,7 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 
 /// Relatório de operações de limpeza da sessão atual.
@@ -73,6 +74,10 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
         return 'WhatsApp';
       case 'own-cache':
         return 'Cache da Espaceiro';
+      case 'review':
+        return 'Revisão';
+      case 'mixed':
+        return 'Revisão (misto)';
       default:
         return category;
     }
@@ -92,14 +97,13 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
   }
 
   Color _successColor(bool success) =>
-      success ? const Color(0xFF22C55E) : const Color(0xFFEF4444);
+      success ? AppColors.success : AppColors.error;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Relatório de limpeza'),
-        backgroundColor: const Color(0xFF0B0F19),
         actions: [
           if (_history.isNotEmpty)
             IconButton(
@@ -114,22 +118,22 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
   }
 
   Widget _buildEmpty() {
-    return Center(
+    return const Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.article_outlined, size: 56, color: Color(0xFF64748B)),
-          const SizedBox(height: 14),
-          const Text(
+          Icon(Icons.article_outlined, size: 56, color: AppColors.textMuted),
+          SizedBox(height: 14),
+          Text(
             'Sem operações nesta sessão',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
-          const SizedBox(height: 6),
-          const Text(
+          SizedBox(height: 6),
+          Text(
             'As operações de limpeza (lixo, eliminação permanente, cache da '
             'Espaceiro) aparecem aqui após serem executadas.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
         ],
       ),
@@ -160,9 +164,9 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,9 +188,9 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
           const SizedBox(height: 10),
           Row(
             children: [
-              _buildSummaryItem('Com sucesso', '$_successCount', Icons.check_circle, const Color(0xFF22C55E)),
+              _buildSummaryItem('Com sucesso', '$_successCount', Icons.check_circle, AppColors.success),
               const SizedBox(width: 12),
-              _buildSummaryItem('Falhas/cancelados', '$_failureCount', Icons.error_outline, const Color(0xFFEF4444)),
+              _buildSummaryItem('Falhas/cancelados', '$_failureCount', Icons.error_outline, AppColors.error),
             ],
           ),
         ],
@@ -202,14 +206,14 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: color ?? const Color(0xFF8B5CF6)),
+              Icon(icon, size: 16, color: color ?? AppColors.orange),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xFF64748B), fontSize: 10),
+                  style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
                 ),
               ),
             ],
@@ -222,7 +226,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 14,
-              color: color ?? Colors.white,
+              color: color ?? AppColors.textPrimary,
             ),
           ),
         ],
@@ -233,10 +237,10 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
   Widget _buildOperationCard(CleanupOperation op) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFF1E293B)),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -279,11 +283,11 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
                       const SizedBox(height: 4),
                       Text(
                         '${_methodLabel(op.method)} • ${op.source}',
-                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
                       ),
                       Text(
                         _formatDate(op.timestamp),
-                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 10),
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
                       ),
                     ],
                   ),
@@ -300,7 +304,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
                     ),
                     Text(
                       _formatBytes(op.selectedBytes),
-                      style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
                     ),
                   ],
                 ),
@@ -319,9 +323,9 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
                       margin: const EdgeInsets.only(right: 6),
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0F1523),
+                        color: AppColors.surfaceMuted,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFF1E293B)),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -337,7 +341,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: Color(0xFF94A3B8),
+                              color: AppColors.textSecondary,
                               fontSize: 9,
                             ),
                           ),
@@ -368,7 +372,7 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -380,17 +384,17 @@ class _CleanupReportScreenState extends State<CleanupReportScreen> {
           Text(
             '• Este histórico é apenas da sessão atual. Ao reiniciar a app, '
             'é perdido (a Espaceiro ainda não guarda persistência).',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
           Text(
             '• "Selecionados" são os bytes que o utilizador escolheu, não os '
             'bytes efetivamente libertados pelo sistema.',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
           Text(
             '• A Espaceiro não elimina ficheiros pessoais sem confirmação do '
             'utilizador e do sistema.',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
         ],
       ),

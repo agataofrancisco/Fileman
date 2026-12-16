@@ -18,6 +18,7 @@ abstract class StorageInventoryRepository {
     DateTime? after,
     int? limit,
     int? offset,
+    bool includeStaged = false,
   });
   Future<IndexedFile?> getFile(String id);
 }

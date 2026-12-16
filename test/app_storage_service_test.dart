@@ -79,4 +79,76 @@ void main() {
       expect(AppStorageService.formatBytes(2 * 1024 * 1024 * 1024), '2.00 GB');
     });
   });
+
+  group('cache de outras apps', () {
+    InstalledApp app({
+      required String packageName,
+      int? apkSizeBytes,
+      int? cacheBytes,
+      String cacheSource = 'unavailable',
+    }) {
+      return InstalledApp(
+        packageName: packageName,
+        label: packageName,
+        apkSizeBytes: apkSizeBytes,
+        cacheBytes: cacheBytes,
+        cacheSource: cacheSource,
+      );
+    }
+
+    test('cache desconhecida não é apresentada como zero', () {
+      final unavailable = app(packageName: 'sem.acesso', apkSizeBytes: 100);
+      expect(unavailable.cacheBytes, isNull);
+      expect(unavailable.hasMeasuredCache, isFalse);
+
+      final measured = app(
+        packageName: 'com.acesso',
+        cacheBytes: 0,
+        cacheSource: 'system',
+      );
+      expect(measured.hasMeasuredCache, isTrue);
+    });
+
+    test('ordena por cache medida e deixa desconhecidos no fim', () {
+      final service = AppStorageService();
+      final sorted = service.sortApps(
+        [
+          app(packageName: 'sem-cache', apkSizeBytes: 900),
+          app(
+            packageName: 'cache-pequena',
+            cacheBytes: 100,
+            cacheSource: 'system',
+          ),
+          app(
+            packageName: 'cache-grande',
+            cacheBytes: 5000,
+            cacheSource: 'system',
+          ),
+        ],
+        byCache: true,
+      );
+
+      expect(
+        sorted.map((item) => item.packageName),
+        ['cache-grande', 'cache-pequena', 'sem-cache'],
+      );
+    });
+
+    test('sem acesso mantém a ordem por tamanho do APK', () {
+      final service = AppStorageService();
+      final sorted = service.sortApps(
+        [
+          app(packageName: 'pequena', apkSizeBytes: 10),
+          app(packageName: 'grande', apkSizeBytes: 900),
+          app(packageName: 'media', apkSizeBytes: 200),
+        ],
+        byCache: false,
+      );
+
+      expect(
+        sorted.map((item) => item.packageName),
+        ['grande', 'media', 'pequena'],
+      );
+    });
+  });
 }

@@ -1,6 +1,7 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/whatsapp/whatsapp_media_service.dart';
@@ -44,7 +45,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   WhatsappMediaFilter _filter = WhatsappMediaFilter.all;
   int _minSizeMB = 0;
   int _dateFilterDays = 0;
-  WhatsappSort _sort = WhatsappSort.sizeDesc;
+  final WhatsappSort _sort = WhatsappSort.sizeDesc;
 
   String _currentPath = '';
   final Map<String, WhatsappMediaItem> _selected = {};
@@ -162,12 +163,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       } else {
         _showSnack(
           'Permissão não concedida. Pode usar o seletor de pasta (SAF).',
-          const Color(0xFFF59E0B),
+          AppColors.warning,
         );
       }
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Falha ao pedir permissão: $e', const Color(0xFFEF4444));
+      _showSnack('Falha ao pedir permissão: $e', AppColors.error);
     } finally {
       if (mounted) setState(() => _requestingPermission = false);
     }
@@ -180,7 +181,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Falha ao abrir o seletor: $e', const Color(0xFFEF4444));
+      _showSnack('Falha ao abrir o seletor: $e', AppColors.error);
     }
   }
 
@@ -210,7 +211,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       success
           ? 'Pedido concluído para $count item(ns). A lista foi atualizada.'
           : 'Operação cancelada. Nada foi eliminado.',
-      success ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
+      success ? AppColors.success : AppColors.warning,
     );
     if (success) {
       setState(() => _selected.clear());
@@ -261,7 +262,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     _showSnack(
       '${files.length} ficheiro(s) selecionados em "${folder.name}". '
       'Reveja antes de continuar.',
-      const Color(0xFF8B5CF6),
+      AppColors.orange,
     );
   }
 
@@ -280,7 +281,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F1524),
+      backgroundColor: AppColors.background,
       builder: (sheetContext) {
         return SizedBox(
           height: MediaQuery.of(sheetContext).size.height * 0.88,
@@ -292,7 +293,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                   children: [
                     const Icon(
                       Icons.fact_check_outlined,
-                      color: Color(0xFF8B5CF6),
+                      color: AppColors.orange,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -314,7 +315,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Card(
-                  color: const Color(0xFF2A1F12),
+                  color: AppColors.orangeSoft,
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Row(
@@ -322,7 +323,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                       children: [
                         const Icon(
                           Icons.warning_amber_rounded,
-                          color: Color(0xFFF59E0B),
+                          color: AppColors.warning,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -335,7 +336,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                                       'conversas do WhatsApp. A Espaceiro não elimina '
                                       'nada sem a confirmação do sistema.',
                             style: const TextStyle(
-                              color: Color(0xFFFCD34D),
+                              color: AppColors.textPrimary,
                               fontSize: 12,
                               height: 1.4,
                             ),
@@ -371,14 +372,14 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Color(0xFF64748B),
+                          color: AppColors.textMuted,
                           fontSize: 11,
                         ),
                       ),
                       trailing: IconButton(
                         icon: const Icon(
                           Icons.remove_circle_outline,
-                          color: Color(0xFFEF4444),
+                          color: AppColors.error,
                         ),
                         onPressed: () {
                           setState(() => _selected.remove(item.uri));
@@ -401,7 +402,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                           '${items.length} item(ns) • '
                           '${_formatBytes(_selectedBytes)}',
                           style: const TextStyle(
-                            color: Color(0xFF94A3B8),
+                            color: AppColors.textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -427,7 +428,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                               : 'Mover para o lixo',
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFEF4444),
+                          backgroundColor: AppColors.error,
                         ),
                       ),
                     ],
@@ -476,17 +477,17 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         _showSnack(
           'O sistema não abriu o diálogo de lixo. '
           'Android 11+ é necessário para esta operação.',
-          const Color(0xFFF59E0B),
+          AppColors.warning,
         );
         return;
       }
       _showSnack(
         'Confirme no diálogo do sistema. Nada é eliminado sem a sua confirmação.',
-        const Color(0xFF8B5CF6),
+        AppColors.orange,
       );
     } catch (e) {
       setState(() => _trashInFlight = false);
-      _showSnack('Falha ao pedir eliminação: $e', const Color(0xFFEF4444));
+      _showSnack('Falha ao pedir eliminação: $e', AppColors.error);
     }
   }
 
@@ -498,11 +499,8 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             return AlertDialog(
-              backgroundColor: const Color(0xFF151B2A),
-              title: const Text(
-                'Eliminação permanente (SAF)',
-                style: TextStyle(color: Colors.white),
-              ),
+              backgroundColor: AppColors.surface,
+              title: const Text('Eliminação permanente (SAF)'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,7 +509,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                     'Vai eliminar ${_selected.length} ficheiro(s) '
                     '(${_formatBytes(_selectedBytes)}). '
                     'O SAF não tem lixo: esta ação é permanente.',
-                    style: const TextStyle(color: Color(0xFF94A3B8)),
+                    style: const TextStyle(color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 12),
                   CheckboxListTile(
@@ -519,7 +517,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                     onChanged: (value) =>
                         setDialogState(() => understood = value ?? false),
                     contentPadding: EdgeInsets.zero,
-                    activeColor: const Color(0xFFEF4444),
+                    activeColor: AppColors.error,
                     title: const Text(
                       'Compreendo que esta eliminação é permanente.',
                       style: TextStyle(fontSize: 13),
@@ -539,7 +537,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Eliminar'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFEF4444),
+                    backgroundColor: AppColors.error,
                   ),
                 ),
               ],
@@ -554,7 +552,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     setState(() => _trashInFlight = true);
     _showSnack(
       'A eliminar ${_selected.length} ficheiro(s) via SAF...',
-      const Color(0xFF8B5CF6),
+      AppColors.orange,
     );
     var deleted = 0;
     var failed = 0;
@@ -591,7 +589,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     });
     _showSnack(
       '$deleted eliminado(s), $failed falha(s).',
-      failed > 0 ? const Color(0xFFF59E0B) : const Color(0xFF22C55E),
+      failed > 0 ? AppColors.warning : AppColors.success,
     );
     // Registar operação no histórico (sessão apenas).
     CleanupReportStore.shared.recordOperation(
@@ -613,7 +611,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Média do WhatsApp'),
-        backgroundColor: const Color(0xFF0B0F19),
+        backgroundColor: AppColors.background,
         actions: [
           IconButton(
             tooltip: 'Rever esta pasta deslizando',
@@ -683,7 +681,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
             const SizedBox(height: 16),
             Text(
               _loadingMessage,
-              style: const TextStyle(color: Color(0xFF94A3B8)),
+              style: const TextStyle(color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -720,7 +718,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       padding: const EdgeInsets.all(20),
       children: [
         const SizedBox(height: 24),
-        const Icon(Icons.lock_outline, size: 64, color: Color(0xFFF59E0B)),
+        const Icon(Icons.lock_outline, size: 64, color: AppColors.warning),
         const SizedBox(height: 16),
         const Text(
           'Permissão de média necessária',
@@ -733,7 +731,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
           'permissão de média do Android. A Espaceiro não acede a conversas nem a '
           'dados privados de outras aplicações.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Color(0xFF94A3B8), height: 1.5),
+          style: TextStyle(color: AppColors.textSecondary, height: 1.5),
         ),
         const SizedBox(height: 24),
         ElevatedButton.icon(
@@ -753,7 +751,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         const Text(
           'No seletor, escolha: Android/media/com.whatsapp/WhatsApp/Media',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+          style: TextStyle(color: AppColors.textMuted, fontSize: 11),
         ),
       ],
     );
@@ -771,7 +769,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         const Icon(
           Icons.chat_bubble_outline,
           size: 64,
-          color: Color(0xFF64748B),
+          color: AppColors.textMuted,
         ),
         const SizedBox(height: 16),
         const Text(
@@ -785,7 +783,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               'O Android pode não ter indexado a pasta do WhatsApp, ou a '
                   'permissão de média não está concedida.',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF94A3B8), height: 1.5),
+          style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
         ),
         const SizedBox(height: 24),
         if (hasFilters) ...[
@@ -833,12 +831,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.error_outline, size: 64, color: Color(0xFFEF4444)),
+            const Icon(Icons.error_outline, size: 64, color: AppColors.error),
             const SizedBox(height: 16),
             Text(
               'Erro ao ler a média: $_error',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFFEF4444)),
+              style: const TextStyle(color: AppColors.error),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
@@ -854,7 +852,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
 
   Widget _buildHeader(WhatsappMediaSnapshot snapshot) {
     return Card(
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -866,7 +864,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
             Text(
               _formatBytes(snapshot.totalBytes),
               style: const TextStyle(
-                color: Color(0xFF8B5CF6),
+                color: AppColors.orange,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -879,8 +877,9 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   WhatsappMediaFilter _filterForCurrentFolder() {
     final path = _currentPath.toLowerCase();
     if (path.contains('video')) return WhatsappMediaFilter.videos;
-    if (path.contains('image') || path.contains('photo'))
+    if (path.contains('image') || path.contains('photo')) {
       return WhatsappMediaFilter.images;
+    }
     if (path.contains('audio') ||
         path.contains('voice') ||
         path.contains('ptt')) {
@@ -941,7 +940,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               label: const Text('Início'),
             ),
             for (final segment in segments) ...[
-              const Text('/', style: TextStyle(color: Color(0xFF64748B))),
+              const Text('/', style: TextStyle(color: AppColors.textMuted)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Text(
@@ -983,7 +982,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
           child: Center(
             child: Text(
               'Esta pasta não tem ficheiros com os filtros atuais.',
-              style: TextStyle(color: Color(0xFF94A3B8)),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
         ),
@@ -1003,7 +1002,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               const Spacer(),
               Text(
                 '${folders.length}',
-                style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
             ],
           ),
@@ -1022,7 +1021,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               const Spacer(),
               Text(
                 '${files.length}',
-                style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
             ],
           ),
@@ -1040,7 +1039,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         ? folder.totalBytes / snapshot.totalBytes
         : 0.0;
     return Card(
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -1053,12 +1052,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
+                  color: AppColors.border,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   _folderIcon(folder.name),
-                  color: const Color(0xFF8B5CF6),
+                  color: AppColors.orange,
                 ),
               ),
               const SizedBox(width: 12),
@@ -1075,7 +1074,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                       '${folder.fileCount} ficheiro(s) • '
                       '${_formatBytes(folder.totalBytes)}',
                       style: const TextStyle(
-                        color: Color(0xFF64748B),
+                        color: AppColors.textMuted,
                         fontSize: 12,
                       ),
                     ),
@@ -1085,9 +1084,9 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                       child: LinearProgressIndicator(
                         value: percent.clamp(0.0, 1.0),
                         minHeight: 4,
-                        backgroundColor: const Color(0xFF1E293B),
+                        backgroundColor: AppColors.border,
                         valueColor: const AlwaysStoppedAnimation(
-                          Color(0xFF8B5CF6),
+                          AppColors.orange,
                         ),
                       ),
                     ),
@@ -1100,7 +1099,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                   Text(
                     '${(percent * 100).toStringAsFixed(0)}%',
                     style: const TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
                   ),
@@ -1111,7 +1110,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                   ),
                 ],
               ),
-              const Icon(Icons.chevron_right, color: Color(0xFF64748B)),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
             ],
           ),
         ),
@@ -1138,7 +1137,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               child: Container(
                 padding: const EdgeInsets.all(2),
                 decoration: const BoxDecoration(
-                  color: Color(0xFF8B5CF6),
+                  color: AppColors.orange,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.check, size: 12, color: Colors.white),
@@ -1156,12 +1155,12 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         '${_formatBytes(item.sizeBytes)}'
         '${item.sizeKnown ? '' : ' (tamanho desconhecido)'} • '
         '${_formatDate(item.modifiedAt)}',
-        style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+        style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
       ),
       trailing: Checkbox(
         value: selected,
         onChanged: (_) => _toggle(item),
-        activeColor: const Color(0xFF8B5CF6),
+        activeColor: AppColors.orange,
       ),
     );
   }
@@ -1173,8 +1172,8 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         decoration: const BoxDecoration(
-          color: Color(0xFF151B2A),
-          border: Border(top: BorderSide(color: Color(0xFF1E293B))),
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
         ),
         child: Row(
           children: [
@@ -1190,7 +1189,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                   Text(
                     _formatBytes(_selectedBytes),
                     style: const TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: AppColors.textSecondary,
                       fontSize: 12,
                     ),
                   ),
@@ -1204,7 +1203,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
               icon: const Icon(Icons.fact_check_outlined),
               label: const Text('Rever e limpar'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444),
+                backgroundColor: AppColors.error,
               ),
             ),
           ],
@@ -1232,10 +1231,10 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
   }
 
   Color _colorFor(WhatsappMediaItem item) {
-    if (item.isImage) return const Color(0xFF8B5CF6);
-    if (item.isVideo) return const Color(0xFF22C55E);
+    if (item.isImage) return AppColors.orange;
+    if (item.isVideo) return AppColors.success;
     if (item.isAudio) return const Color(0xFF3B82F6);
-    return const Color(0xFFF59E0B);
+    return AppColors.warning;
   }
 
   String _formatBytes(int bytes) {

@@ -27,9 +27,9 @@ class LivreApp extends StatelessWidget {
         Locale('en', 'US'),
       ],
       locale: const Locale('pt', 'AO'),
-      themeMode: ThemeMode.dark,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      themeMode: ThemeMode.light,
+      theme: AppTheme.warm(),
+      darkTheme: AppTheme.warm(),
       routerConfig: livreRouter,
       debugShowCheckedModeBanner: false,
     );

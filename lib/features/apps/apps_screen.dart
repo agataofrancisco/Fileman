@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+
+import 'package:livre/app/theme/app_theme.dart';
 
 import 'app_storage_service.dart';
 
@@ -16,7 +18,7 @@ class AppsScreen extends StatefulWidget {
   State<AppsScreen> createState() => _AppsScreenState();
 }
 
-class _AppsScreenState extends State<AppsScreen> {
+class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
   final AppStorageService _service = AppStorageService();
   final TextEditingController _searchController = TextEditingController();
 
@@ -26,17 +28,26 @@ class _AppsScreenState extends State<AppsScreen> {
   bool _loading = true;
   bool _clearing = false;
   bool _includeSystem = false;
+  bool _usageAccess = false;
   String? _error;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Revalidar a métrica ao regressar das definições de utilização.
+    if (state == AppLifecycleState.resumed) _load(showSpinner: false);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }
@@ -55,14 +66,17 @@ class _AppsScreenState extends State<AppsScreen> {
           _service.listInstalledApps(includeSystem: _includeSystem);
       final ownFuture = _service.getOwnStorageInfo();
       final chromeFuture = _service.isChromeInstalled();
+      final usageFuture = _service.hasUsageAccess();
 
       final apps = await appsFuture;
       final own = await ownFuture;
       final chrome = await chromeFuture;
+      final usage = await usageFuture;
 
       if (!mounted) return;
       setState(() {
-        _apps = apps;
+        _usageAccess = usage;
+        _apps = _service.sortApps(apps, byCache: usage);
         _own = own;
         _chromeInstalled = chrome;
         _loading = false;
@@ -80,7 +94,7 @@ class _AppsScreenState extends State<AppsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Falha ao atualizar: $e'),
-            backgroundColor: const Color(0xFFEF4444),
+            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -89,12 +103,16 @@ class _AppsScreenState extends State<AppsScreen> {
 
   List<InstalledApp> get _filteredApps {
     final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _apps;
-    return _apps
-        .where((app) =>
-            app.label.toLowerCase().contains(query) ||
-            app.packageName.toLowerCase().contains(query))
-        .toList();
+    final filtered = query.isEmpty
+        ? [..._apps]
+        : _apps
+              .where(
+                (app) =>
+                    app.label.toLowerCase().contains(query) ||
+                    app.packageName.toLowerCase().contains(query),
+              )
+              .toList();
+    return _service.sortApps(filtered, byCache: _usageAccess);
   }
 
   Future<void> _confirmClearOwnCache() async {
@@ -104,17 +122,17 @@ class _AppsScreenState extends State<AppsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF151B2A),
+        backgroundColor: AppColors.surface,
         title: const Text(
           'Limpar cache da Espaceiro?',
-          style: TextStyle(color: Colors.white),
+          style: TextStyle(color: AppColors.textPrimary),
         ),
         content: Text(
           'Isto remove apenas ficheiros temporários da própria Espaceiro '
           '(${AppStorageService.formatBytes(own.totalCacheBytes)}). '
           'Não apaga dados internos, definições nem ficheiros de outras '
           'aplicações.',
-          style: const TextStyle(color: Color(0xFF94A3B8), height: 1.4),
+          style: const TextStyle(color: AppColors.textSecondary, height: 1.4),
         ),
         actions: [
           TextButton(
@@ -126,7 +144,7 @@ class _AppsScreenState extends State<AppsScreen> {
             icon: const Icon(Icons.cleaning_services_outlined),
             label: const Text('Limpar cache'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFF59E0B),
+              backgroundColor: AppColors.orange,
               foregroundColor: Colors.black,
             ),
           ),
@@ -154,7 +172,7 @@ class _AppsScreenState extends State<AppsScreen> {
                 : 'Não havia cache para limpar.',
           ),
           backgroundColor:
-              freed > 0 ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
+              freed > 0 ? AppColors.success : AppColors.orange,
         ),
       );
     } catch (e) {
@@ -163,7 +181,7 @@ class _AppsScreenState extends State<AppsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Falha ao limpar cache: $e'),
-          backgroundColor: const Color(0xFFEF4444),
+          backgroundColor: AppColors.error,
         ),
       );
     }
@@ -180,7 +198,7 @@ class _AppsScreenState extends State<AppsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Não foi possível abrir $label: $e'),
-          backgroundColor: const Color(0xFFEF4444),
+          backgroundColor: AppColors.error,
         ),
       );
     }
@@ -191,7 +209,7 @@ class _AppsScreenState extends State<AppsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Aplicações e cache'),
-        backgroundColor: const Color(0xFF0B0F19),
+        backgroundColor: AppColors.background,
         actions: [
           IconButton(
             tooltip: 'Atualizar',
@@ -205,7 +223,7 @@ class _AppsScreenState extends State<AppsScreen> {
           : _error != null
               ? _buildError()
               : RefreshIndicator(
-                  color: const Color(0xFF8B5CF6),
+                  color: AppColors.orange,
                   onRefresh: () => _load(showSpinner: false),
                   child: _buildContent(),
                 ),
@@ -223,6 +241,8 @@ class _AppsScreenState extends State<AppsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
+              _buildUsageAccessCard(),
+              const SizedBox(height: 12),
               _buildPrivacyHeader(),
               const SizedBox(height: 12),
               if (own != null) _buildOwnStorageCard(own),
@@ -230,7 +250,7 @@ class _AppsScreenState extends State<AppsScreen> {
               if (_chromeInstalled) ...[
                 _buildShortcutCard(
                   icon: Icons.public,
-                  iconColor: const Color(0xFF60A5FA),
+                  iconColor: const Color(0xFF2563EB),
                   title: 'Chrome',
                   description:
                       'A cache do Chrome é privada. A Espaceiro abre apenas as '
@@ -245,7 +265,7 @@ class _AppsScreenState extends State<AppsScreen> {
               ],
               _buildShortcutCard(
                 icon: Icons.settings_suggest_outlined,
-                iconColor: const Color(0xFFA78BFA),
+                iconColor: AppColors.orange,
                 title: 'Armazenamento do Android',
                 description:
                     'Ver espaço total, por tipo de ficheiro e por aplicação '
@@ -288,28 +308,101 @@ class _AppsScreenState extends State<AppsScreen> {
     );
   }
 
+  Widget _buildUsageAccessCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _usageAccess
+            ? const Color(0xFFE8F5EC)
+            : AppColors.orangeSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: _usageAccess
+              ? const Color(0xFFBFE0CB)
+              : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _usageAccess
+                    ? Icons.check_circle_outline
+                    : Icons.info_outline,
+                color: _usageAccess
+                    ? AppColors.success
+                    : AppColors.orange,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _usageAccess
+                      ? 'Cache de outras apps medida'
+                      : 'Cache de outras apps indisponível',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _usageAccess
+                ? 'Com o acesso de utilização concedido, a cache aparece separada do APK e dos dados. A Espaceiro não limpa cache de terceiros: abre as definições oficiais.'
+                : 'A Espaceiro mostra Indisponível em vez de zero. Para medir a cache de outras apps, concede acesso de utilização no Android.',
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+              height: 1.45,
+            ),
+          ),
+          if (!_usageAccess) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () async {
+                try {
+                  await _service.openUsageAccessSettings();
+                } catch (e) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Falha ao abrir definições: $e')),
+                  );
+                }
+              },
+              child: const Text('Abrir acesso de utilização'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildPrivacyHeader() {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.shield_outlined, color: Color(0xFF8B5CF6), size: 22),
+          Icon(Icons.shield_outlined, color: AppColors.orange, size: 22),
           SizedBox(width: 12),
           Expanded(
             child: Text(
-              'A Espaceiro não acede a dados privados nem à cache de outras '
-              'aplicações. Mostramos o tamanho do APK e atalhos para as '
-              'definições oficiais do Android. Para ler cache de terceiros '
-              'seria necessária a permissão especial PACKAGE_USAGE_STATS, '
-              'que não pedimos.',
+              'A Espaceiro não acede a dados privados de outras aplicações. '
+              'Com acesso de utilização, mostra a cache medida separada do APK '
+              'e dos dados; sem acesso, mostra Indisponível. A limpeza de cache '
+              'de terceiros é sempre feita nas definições oficiais do Android.',
               style: TextStyle(
-                color: Color(0xFF94A3B8),
+                color: AppColors.textSecondary,
                 fontSize: 12,
                 height: 1.45,
               ),
@@ -326,9 +419,9 @@ class _AppsScreenState extends State<AppsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF2A1F3D)),
+        border: Border.all(color: AppColors.orangeSoft),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,8 +430,8 @@ class _AppsScreenState extends State<AppsScreen> {
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: Color(0xFF2A1F3D),
-                child: Icon(Icons.android, color: Color(0xFFA78BFA)),
+                backgroundColor: AppColors.orangeSoft,
+                child: Icon(Icons.android, color: AppColors.orange),
               ),
               SizedBox(width: 12),
               Expanded(
@@ -356,7 +449,7 @@ class _AppsScreenState extends State<AppsScreen> {
                     Text(
                       'A única cache que a Espaceiro pode limpar diretamente.',
                       style: TextStyle(
-                        color: Color(0xFF94A3B8),
+                        color: AppColors.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -372,21 +465,21 @@ class _AppsScreenState extends State<AppsScreen> {
                 'Cache',
                 own.totalCacheBytes,
                 Icons.cached,
-                const Color(0xFFF59E0B),
+                AppColors.orange,
               ),
               const SizedBox(width: 8),
               _buildStat(
                 'Dados internos',
                 own.filesBytes,
                 Icons.folder_outlined,
-                const Color(0xFF8B5CF6),
+                AppColors.orange,
               ),
               const SizedBox(width: 8),
               _buildStat(
                 'APK',
                 own.apkBytes,
                 Icons.android,
-                const Color(0xFF22C55E),
+                AppColors.success,
               ),
             ],
           ),
@@ -396,7 +489,7 @@ class _AppsScreenState extends State<AppsScreen> {
             '${AppStorageService.formatBytes(own.totalAccessibleBytes)}. '
             'Não inclui bibliotecas nativas nem bases de dados do sistema.',
             style: const TextStyle(
-              color: Color(0xFF64748B),
+              color: AppColors.textMuted,
               fontSize: 11,
               height: 1.4,
             ),
@@ -415,8 +508,8 @@ class _AppsScreenState extends State<AppsScreen> {
                   icon: const Icon(Icons.settings_outlined, size: 18),
                   label: const Text('Definições'),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFA78BFA),
-                    side: const BorderSide(color: Color(0xFF2A1F3D)),
+                    foregroundColor: AppColors.orange,
+                    side: const BorderSide(color: AppColors.orangeSoft),
                   ),
                 ),
               ),
@@ -435,10 +528,10 @@ class _AppsScreenState extends State<AppsScreen> {
                     canClear || _clearing ? 'Limpar cache' : 'Cache vazia',
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF59E0B),
+                    backgroundColor: AppColors.orange,
                     foregroundColor: Colors.black,
-                    disabledBackgroundColor: const Color(0xFF1E293B),
-                    disabledForegroundColor: const Color(0xFF64748B),
+                    disabledBackgroundColor: AppColors.border,
+                    disabledForegroundColor: AppColors.textMuted,
                   ),
                 ),
               ),
@@ -459,9 +552,9 @@ class _AppsScreenState extends State<AppsScreen> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: const Color(0xFF0F1523),
+          color: AppColors.surfaceMuted,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF1E293B)),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,7 +578,7 @@ class _AppsScreenState extends State<AppsScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Color(0xFF64748B),
+                color: AppColors.textMuted,
                 fontSize: 10,
               ),
             ),
@@ -506,9 +599,9 @@ class _AppsScreenState extends State<AppsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,7 +633,7 @@ class _AppsScreenState extends State<AppsScreen> {
           Text(
             description,
             style: const TextStyle(
-              color: Color(0xFF94A3B8),
+              color: AppColors.textSecondary,
               fontSize: 12,
               height: 1.4,
             ),
@@ -553,8 +646,8 @@ class _AppsScreenState extends State<AppsScreen> {
               icon: const Icon(Icons.open_in_new, size: 16),
               label: Text(buttonLabel),
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFA78BFA),
-                side: const BorderSide(color: Color(0xFF2A1F3D)),
+                foregroundColor: AppColors.orange,
+                side: const BorderSide(color: AppColors.orangeSoft),
               ),
             ),
           ),
@@ -574,13 +667,13 @@ class _AppsScreenState extends State<AppsScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(
-            color: const Color(0xFF2A1F3D),
+            color: AppColors.orangeSoft,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text(
             '$count',
             style: const TextStyle(
-              color: Color(0xFFA78BFA),
+              color: AppColors.orange,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
@@ -597,9 +690,9 @@ class _AppsScreenState extends State<AppsScreen> {
       style: const TextStyle(fontSize: 14),
       decoration: InputDecoration(
         hintText: 'Procurar por nome ou pacote',
-        hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+        hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 13),
         prefixIcon:
-            const Icon(Icons.search, color: Color(0xFF64748B), size: 20),
+            const Icon(Icons.search, color: AppColors.textMuted, size: 20),
         suffixIcon: _query.isEmpty
             ? null
             : IconButton(
@@ -611,24 +704,24 @@ class _AppsScreenState extends State<AppsScreen> {
                 icon: const Icon(
                   Icons.clear,
                   size: 18,
-                  color: Color(0xFF64748B),
+                  color: AppColors.textMuted,
                 ),
               ),
         filled: true,
-        fillColor: const Color(0xFF151B2A),
+        fillColor: AppColors.surface,
         contentPadding:
             const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF1E293B)),
+          borderSide: const BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF1E293B)),
+          borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF8B5CF6)),
+          borderSide: const BorderSide(color: AppColors.orange),
         ),
       ),
     );
@@ -641,15 +734,15 @@ class _AppsScreenState extends State<AppsScreen> {
         setState(() => _includeSystem = value);
         _load();
       },
-      activeThumbColor: const Color(0xFF8B5CF6),
+      activeThumbColor: AppColors.orange,
       contentPadding: EdgeInsets.zero,
       title: const Text(
         'Mostrar apps de sistema',
-        style: TextStyle(fontSize: 13, color: Color(0xFFCBD5E1)),
+        style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
       ),
       subtitle: const Text(
         'Apps sem lançador podem não aparecer. A visibilidade é limitada pelo Android.',
-        style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
       ),
     );
   }
@@ -660,16 +753,19 @@ class _AppsScreenState extends State<AppsScreen> {
       app.packageName,
       if (app.versionName != null && app.versionName!.isNotEmpty)
         'v${app.versionName}',
+      app.hasMeasuredCache
+          ? 'Cache ${AppStorageService.formatBytes(app.cacheBytes!)}'
+          : 'Cache: Indisponível',
       if (apk != null) 'APK ${AppStorageService.formatBytes(apk)}',
       if (app.isSystem) 'sistema',
     ];
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFF1E293B)),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: ListTile(
         contentPadding:
@@ -704,13 +800,13 @@ class _AppsScreenState extends State<AppsScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2A1F3D),
+                  color: AppColors.orangeSoft,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
                   'Espaceiro',
                   style: TextStyle(
-                    color: Color(0xFFA78BFA),
+                    color: AppColors.orange,
                     fontSize: 9,
                     fontWeight: FontWeight.bold,
                   ),
@@ -723,7 +819,7 @@ class _AppsScreenState extends State<AppsScreen> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            color: Color(0xFF64748B),
+            color: AppColors.textMuted,
             fontSize: 11,
             height: 1.35,
           ),
@@ -737,7 +833,7 @@ class _AppsScreenState extends State<AppsScreen> {
           icon: const Icon(
             Icons.settings_outlined,
             size: 20,
-            color: Color(0xFF94A3B8),
+            color: AppColors.textSecondary,
           ),
         ),
         onTap: () => _openSettings(
@@ -755,16 +851,16 @@ class _AppsScreenState extends State<AppsScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: [
           Icon(
             hasQuery ? Icons.search_off : Icons.apps_outlined,
             size: 40,
-            color: const Color(0xFF64748B),
+            color: AppColors.textMuted,
           ),
           const SizedBox(height: 10),
           Text(
@@ -772,7 +868,7 @@ class _AppsScreenState extends State<AppsScreen> {
                 ? 'Nenhuma aplicação corresponde a "$_query".'
                 : 'Nenhuma aplicação com lançador encontrada.',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
           if (!hasQuery) ...[
             const SizedBox(height: 6),
@@ -780,7 +876,7 @@ class _AppsScreenState extends State<AppsScreen> {
               'Ative "Mostrar apps de sistema" ou verifique as definições do Android.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Color(0xFF64748B),
+                color: AppColors.textMuted,
                 fontSize: 11,
                 height: 1.4,
               ),
@@ -803,7 +899,7 @@ class _AppsScreenState extends State<AppsScreen> {
       'visíveis para a Espaceiro. A limpeza de cache de terceiros é feita nas '
       'definições do Android. Nenhuma métrica é estimada ou inventada.',
       style: TextStyle(
-        color: Color(0xFF64748B),
+        color: AppColors.textMuted,
         fontSize: 11,
         height: 1.45,
       ),
@@ -820,7 +916,7 @@ class _AppsScreenState extends State<AppsScreen> {
             const Icon(
               Icons.error_outline,
               size: 56,
-              color: Color(0xFFEF4444),
+              color: AppColors.error,
             ),
             const SizedBox(height: 14),
             const Text(
@@ -832,7 +928,7 @@ class _AppsScreenState extends State<AppsScreen> {
               '$_error',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Color(0xFF94A3B8),
+                color: AppColors.textSecondary,
                 fontSize: 12,
               ),
             ),
@@ -850,11 +946,11 @@ class _AppsScreenState extends State<AppsScreen> {
 
   Color _avatarColor(String packageName) {
     const palette = [
-      Color(0xFF8B5CF6),
+      AppColors.orange,
       Color(0xFF6366F1),
       Color(0xFF0EA5E9),
       Color(0xFF14B8A6),
-      Color(0xFFF59E0B),
+      AppColors.orange,
       Color(0xFFEC4899),
     ];
     if (packageName.isEmpty) return palette.first;

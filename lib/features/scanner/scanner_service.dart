@@ -24,9 +24,18 @@ class ScannerPhaseResult {
   });
 }
 
-/// Serviço de scanner incremental.
-/// Orquestra a leitura de fontes (MediaStore, SAF) e persiste no repositório.
+/// Serviço de análise progressiva.
+///
+/// A leitura escreve numa área de preparação e só substitui a última análise
+/// concluída quando todas as fontes autorizadas terminam. Cancelar, falhar ou
+/// fechar a app conserva a versão anterior.
 class ScannerService {
+  /// Partilhado pelo Início e pelo ecrã de análise para que ambos vejam o mesmo
+  /// progresso.
+  static final ScannerService shared = ScannerService(
+    StorageInventoryRepositoryImpl.shared,
+  );
+
   final StorageInventoryRepositoryImpl repository;
 
   ScannerStatus _status = ScannerStatus.idle;
@@ -57,7 +66,7 @@ class ScannerService {
   bool get isScanning => _status == ScannerStatus.scanning;
   bool get isPaused => _status == ScannerStatus.paused;
 
-  /// Inicia ou retoma a varredura de todas as fontes autorizadas.
+  /// Inicia ou retoma a análise das fontes autorizadas.
   Future<void> scan() async {
     if (_status == ScannerStatus.scanning) return;
 
@@ -70,8 +79,9 @@ class ScannerService {
     _bytesSeen = 0;
     _cancellationReason = null;
 
+    await repository.beginScan();
+
     try {
-      // Fase 1: descoberta de fontes
       _phaseController.add(
         ScannerPhaseResult(phase: 'descoberta', itemsSeen: 0, itemsIndexed: 0),
       );
@@ -80,17 +90,35 @@ class ScannerService {
       await repository.setSources(sources);
       await _loadVolumes();
 
-      // Fase 2: metadados e indexação por fonte
+      final readable = sources.where(
+        (source) =>
+            (source.kind == StorageSourceKind.allFiles ||
+                source.kind == StorageSourceKind.mediaStore) &&
+            source.permissionState != PermissionState.denied &&
+            source.permissionState != PermissionState.revoked,
+      );
+
+      if (readable.isEmpty) {
+        throw const ScannerException(
+          'sem_autorizacao',
+          'Nenhuma fonte autorizada. Concede acesso para analisar.',
+        );
+      }
+
       for (final source in sources) {
         if (_status == ScannerStatus.cancelled) break;
         if (_status == ScannerStatus.paused) {
-          _awaitResume();
+          await _awaitResume();
           if (_status == ScannerStatus.cancelled) break;
+        }
+        if (source.permissionState == PermissionState.denied ||
+            source.permissionState == PermissionState.revoked) {
+          continue;
         }
 
         _phaseController.add(
           ScannerPhaseResult(
-            phase: 'metadados_${source.kind}',
+            phase: 'metadados_${source.kind.name}',
             itemsSeen: _seenCount,
             itemsIndexed: _indexedCount,
           ),
@@ -99,7 +127,26 @@ class ScannerService {
         await _indexSource(source);
       }
 
-      if (_status != ScannerStatus.cancelled) {
+      if (_status == ScannerStatus.cancelled) {
+        await repository.discardScan();
+        _phaseController.add(
+          ScannerPhaseResult(
+            phase: 'cancelado',
+            itemsSeen: _seenCount,
+            itemsIndexed: _indexedCount,
+          ),
+        );
+      } else if (_status == ScannerStatus.error) {
+        await repository.discardScan();
+      } else if (_errorCount > 0) {
+        // Uma fonte falhou: conservar a última análise concluída em vez de
+        // publicar uma cópia incompleta.
+        await repository.discardScan();
+        _status = ScannerStatus.error;
+        _cancellationReason =
+            'Uma fonte não pôde ser lida. A análise anterior foi conservada.';
+      } else {
+        final publishedAt = await repository.publishScan();
         _status = ScannerStatus.completed;
         _phaseController.add(
           ScannerPhaseResult(
@@ -109,14 +156,21 @@ class ScannerService {
             completed: true,
           ),
         );
+        _publishedAt = publishedAt;
       }
     } catch (e) {
+      await repository.discardScan();
       _status = ScannerStatus.error;
-      _cancellationReason = e.toString();
+      _cancellationReason = e is ScannerException ? e.message : e.toString();
     } finally {
       _statusController.add(_status);
     }
   }
+
+  DateTime? _publishedAt;
+
+  /// Data da última análise publicada, incluindo a lida do disco.
+  DateTime? get publishedAt => _publishedAt ?? repository.publishedAt;
 
   Future<void> _awaitResume() async {
     while (_status == ScannerStatus.paused) {
@@ -164,7 +218,7 @@ class ScannerService {
 
     if (perms['granted'] == true) {
       sources.add(
-        StorageSource(
+        const StorageSource(
           id: 'mediastore_external',
           kind: StorageSourceKind.mediaStore,
           permissionState: PermissionState.granted,
@@ -173,7 +227,7 @@ class ScannerService {
       );
     } else if (perms['denied'] == true) {
       sources.add(
-        StorageSource(
+        const StorageSource(
           id: 'mediastore_external',
           kind: StorageSourceKind.mediaStore,
           permissionState: PermissionState.denied,
@@ -182,7 +236,7 @@ class ScannerService {
       );
     } else {
       sources.add(
-        StorageSource(
+        const StorageSource(
           id: 'mediastore_external',
           kind: StorageSourceKind.mediaStore,
           permissionState: PermissionState.limited,
@@ -192,7 +246,7 @@ class ScannerService {
     }
 
     sources.add(
-      StorageSource(
+      const StorageSource(
         id: 'saf_tree',
         kind: StorageSourceKind.saf,
         permissionState: PermissionState.limited,
@@ -204,13 +258,12 @@ class ScannerService {
   }
 
   Future<void> _indexSource(StorageSource source) async {
-    // A fonte SAF só é indexada quando o utilizador escolheu uma pasta.
-    // Nesta fase, o scanner não tem uma árvore SAF associada; não fingir
-    // cobertura que não existe.
+    // A fonte SAF só é indexada quando o utilizador escolheu uma pasta. O
+    // gestor do WhatsApp usa o seu próprio fluxo; não fingir cobertura.
     if (source.kind == StorageSourceKind.saf) {
       _phaseController.add(
         ScannerPhaseResult(
-          phase: 'sem_pasta_${source.kind}',
+          phase: 'sem_pasta_${source.kind.name}',
           itemsSeen: _seenCount,
           itemsIndexed: _indexedCount,
         ),
@@ -219,8 +272,7 @@ class ScannerService {
     }
 
     try {
-      final indexed = <IndexedFile>[];
-      final scannedIds = <String>{};
+      final staged = <IndexedFile>[];
       final Stream<Map<String, dynamic>> items;
       if (source.kind == StorageSourceKind.allFiles) {
         items = StorageService.queryAllSharedFiles();
@@ -232,15 +284,14 @@ class ScannerService {
       await for (final item in items) {
         if (_status == ScannerStatus.cancelled) break;
         if (_status == ScannerStatus.paused) {
-          _awaitResume();
+          await _awaitResume();
           if (_status == ScannerStatus.cancelled) break;
         }
 
         _seenCount++;
         _bytesSeen += (item['sizeBytes'] as int? ?? 0);
-        scannedIds.add('file_${item['id']}');
 
-        indexed.add(
+        staged.add(
           IndexedFile(
             id: 'file_${item['id']}',
             sourceId: source.id,
@@ -269,13 +320,13 @@ class ScannerService {
           ),
         );
 
-        if (indexed.length >= 250) {
-          await repository.addFiles(indexed);
-          _indexedCount += indexed.length;
-          indexed.clear();
+        if (staged.length >= 250) {
+          await repository.stageFiles(staged);
+          _indexedCount += staged.length;
+          staged.clear();
           _phaseController.add(
             ScannerPhaseResult(
-              phase: 'indexado_${source.kind}',
+              phase: 'indexado_${source.kind.name}',
               itemsSeen: _seenCount,
               itemsIndexed: _indexedCount,
             ),
@@ -283,24 +334,21 @@ class ScannerService {
         }
       }
 
-      if (indexed.isNotEmpty) {
-        await repository.addFiles(indexed);
-        _indexedCount += indexed.length;
+      if (staged.isNotEmpty) {
+        await repository.stageFiles(staged);
+        _indexedCount += staged.length;
       }
-      if (_status != ScannerStatus.cancelled) {
-        await repository.retainSourceFiles(source.id, scannedIds);
-      }
-      await repository.flush();
-
       _phaseController.add(
         ScannerPhaseResult(
-          phase: 'indexado_${source.kind}',
+          phase: 'indexado_${source.kind.name}',
           itemsSeen: _seenCount,
           itemsIndexed: _indexedCount,
         ),
       );
     } catch (e) {
       _errorCount++;
+      // Uma fonte com erro não invalida as restantes. Se a falha for da única
+      // fonte disponível, a publicação é evitada porque não há itens lidos.
     }
   }
 
@@ -319,7 +367,6 @@ class ScannerService {
     }
   }
 
-  /// Pausa o scanner em execução.
   Future<void> pause() async {
     if (_status == ScannerStatus.scanning) {
       _status = ScannerStatus.paused;
@@ -327,7 +374,6 @@ class ScannerService {
     }
   }
 
-  /// Retoma o scanner pausado.
   Future<void> resume() async {
     if (_status == ScannerStatus.paused) {
       _status = ScannerStatus.scanning;
@@ -335,8 +381,12 @@ class ScannerService {
     }
   }
 
-  /// Cancela o scanner. Resultados parciais são preservados.
+  /// Cancela a análise. A versão publicada conserva-se intacta.
   Future<void> cancel({String? reason}) async {
+    if (_status != ScannerStatus.scanning &&
+        _status != ScannerStatus.paused) {
+      return;
+    }
     _status = ScannerStatus.cancelled;
     _cancellationReason = reason;
     _statusController.add(_status);
@@ -349,10 +399,13 @@ class ScannerService {
     );
   }
 
-  /// Reinicia o scanner do zero (limpa resultados parciais).
+  /// Prepara uma nova análise sem apagar a versão publicada.
   Future<void> restart() async {
-    await cancel(reason: 'reiniciado');
-    await repository.clearFiles();
+    if (_status == ScannerStatus.scanning ||
+        _status == ScannerStatus.paused) {
+      await cancel(reason: 'reiniciado');
+    }
+    await repository.discardScan();
     _seenCount = 0;
     _indexedCount = 0;
     _errorCount = 0;
@@ -360,4 +413,12 @@ class ScannerService {
     _status = ScannerStatus.idle;
     _statusController.add(_status);
   }
+}
+
+class ScannerException implements Exception {
+  final String code;
+  final String message;
+  const ScannerException(this.code, this.message);
+  @override
+  String toString() => message;
 }

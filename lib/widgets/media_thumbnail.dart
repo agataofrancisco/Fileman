@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
 /// Cache simples de miniaturas (em memória, por sessão).
@@ -107,7 +108,7 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
               );
             }
             return Container(
-              color: const Color(0xFF1E293B),
+              color: AppColors.surfaceMuted,
               alignment: Alignment.center,
               child: Icon(
                 widget.fallbackIcon,

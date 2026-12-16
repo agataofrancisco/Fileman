@@ -4,44 +4,57 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:livre/domain/entities/storage_volume.dart';
-import 'package:livre/domain/entities/storage_source.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
+import 'package:livre/domain/entities/receipt_record.dart';
+import 'package:livre/domain/entities/storage_source.dart';
+import 'package:livre/domain/entities/storage_volume.dart';
 import 'package:livre/domain/repositories/storage_inventory_repository.dart';
 
 /// Inventário persistente local dos ficheiros analisados.
+///
+/// A versão publicada é a última análise concluída. Uma análise em curso
+/// escreve numa área de preparação ([beginScan]/[stageFiles]) e só substitui a
+/// versão publicada quando termina com sucesso ([publishScan]). Cancelar,
+/// falhar ou fechar a app a meio conserva a análise anterior.
 class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   /// Instância partilhada pela app durante a sessão.
-  ///
-  /// O scanner, dashboard, duplicados, WhatsApp e explorer têm de ver os
-  /// mesmos dados. A persistência definitiva (Drift/SQLite) virá depois.
   static final StorageInventoryRepositoryImpl shared =
       StorageInventoryRepositoryImpl();
 
+  static const int schemaVersion = 2;
+
   final Map<String, StorageVolume> _volumes = {};
   final Map<String, StorageSource> _sources = {};
-  final Map<String, IndexedFile> _files = {};
+  final Map<String, IndexedFile> _published = {};
+  final Map<String, IndexedFile> _staged = {};
+  final Map<String, ReceiptRecord> _receipts = {};
+
+  DateTime? _publishedAt;
+  DateTime? _stagingStartedAt;
+  bool _staging = false;
+
   Future<void>? _loadFuture;
   Future<void> _writeFuture = Future.value();
   Timer? _persistTimer;
   File? _indexFile;
-  final Directory? _storageDirectory;
+  final Directory? _storageDirectoryOverride;
 
   StorageInventoryRepositoryImpl({Directory? storageDirectory})
-    : _storageDirectory = storageDirectory;
+    : _storageDirectoryOverride = storageDirectory;
 
   Future<void> _ensureLoaded() => _loadFuture ??= _loadFromDisk();
 
   Future<void> _loadFromDisk() async {
     try {
       final directory =
-          _storageDirectory ?? await getApplicationSupportDirectory();
+          _storageDirectoryOverride ?? await getApplicationSupportDirectory();
       _indexFile = File(
         '${directory.path}${Platform.pathSeparator}inventory.json',
       );
       if (!await _indexFile!.exists()) return;
       final decoded =
           jsonDecode(await _indexFile!.readAsString()) as Map<String, dynamic>;
+
       for (final raw in (decoded['volumes'] as List? ?? const [])) {
         final map = raw as Map<String, dynamic>;
         final volume = StorageVolume(
@@ -54,6 +67,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
         );
         _volumes[volume.id] = volume;
       }
+
       for (final raw in (decoded['sources'] as List? ?? const [])) {
         final map = raw as Map<String, dynamic>;
         final source = StorageSource(
@@ -67,44 +81,85 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
         );
         _sources[source.id] = source;
       }
+
+      // O formato legado não tinha data de análise; nesse caso a origem fica
+      // desconhecida em vez de inventar uma data.
+      final publishedMs = decoded['publishedAt'];
+      _publishedAt = publishedMs is int
+          ? DateTime.fromMillisecondsSinceEpoch(publishedMs)
+          : null;
+
       for (final raw in (decoded['files'] as List? ?? const [])) {
-        final map = raw as Map<String, dynamic>;
-        final file = IndexedFile(
-          id: map['id'] as String,
-          sourceId: map['sourceId'] as String,
-          contentUri: map['contentUri'] as String,
-          displayName: map['displayName'] as String?,
-          relativePath: map['relativePath'] as String?,
-          mime: map['mime'] as String?,
-          sizeBytes: map['sizeBytes'] as int?,
-          modifiedAt: _date(map['modifiedAt']),
-          capturedAt: _date(map['capturedAt']),
-          addedAt: _date(map['addedAt']),
-          durationMs: map['durationMs'] as int?,
-          width: map['width'] as int?,
-          height: map['height'] as int?,
-          mediaKind: MediaKind.values.byName(map['mediaKind'] as String),
-          fingerprint: map['fingerprint'] as String?,
-          protected: map['protected'] as bool? ?? false,
-          accessStatus: AccessStatus.values.byName(
-            map['accessStatus'] as String,
-          ),
-          scanGeneration: map['scanGeneration'] as int? ?? 0,
-          contentSignature: map['contentSignature'] as String?,
-          sourceKind: map['sourceKind'] as String?,
-        );
-        _files[file.id] = file;
+        final file = _fileFromJson(raw as Map<String, dynamic>);
+        _published[file.id] = file;
+      }
+
+      for (final raw in (decoded['receipts'] as List? ?? const [])) {
+        final record = ReceiptRecord.fromJson(raw as Map<String, dynamic>);
+        if (record.fileId.isNotEmpty) _receipts[record.fileId] = record;
       }
     } on MissingPluginException {
       // Permite abrir o dashboard em testes sem plugin de sistema de ficheiros.
       _indexFile = null;
     } catch (_) {
-      // Uma base de dados antiga/corrompida não bloqueia a abertura da app.
+      // Uma base antiga/corrompida não bloqueia a abertura da app. A versão
+      // anterior, se existir, continua intacta no ficheiro.
     }
   }
 
-  static DateTime? _date(dynamic milliseconds) => milliseconds is int
-      ? DateTime.fromMillisecondsSinceEpoch(milliseconds)
+  IndexedFile _fileFromJson(Map<String, dynamic> map) {
+    return IndexedFile(
+      id: map['id'] as String,
+      sourceId: map['sourceId'] as String,
+      contentUri: map['contentUri'] as String,
+      displayName: map['displayName'] as String?,
+      relativePath: map['relativePath'] as String?,
+      mime: map['mime'] as String?,
+      sizeBytes: (map['sizeBytes'] as num?)?.toInt(),
+      modifiedAt: _date(map['modifiedAt']),
+      capturedAt: _date(map['capturedAt']),
+      addedAt: _date(map['addedAt']),
+      durationMs: (map['durationMs'] as num?)?.toInt(),
+      width: (map['width'] as num?)?.toInt(),
+      height: (map['height'] as num?)?.toInt(),
+      mediaKind: MediaKind.values.byName(map['mediaKind'] as String),
+      fingerprint: map['fingerprint'] as String?,
+      protected: map['protected'] as bool? ?? false,
+      accessStatus: AccessStatus.values.byName(map['accessStatus'] as String),
+      scanGeneration: (map['scanGeneration'] as num?)?.toInt() ?? 0,
+      contentSignature: map['contentSignature'] as String?,
+      sourceKind: map['sourceKind'] as String?,
+    );
+  }
+
+  static Map<String, dynamic> _fileToJson(IndexedFile f) {
+    return {
+      'id': f.id,
+      'sourceId': f.sourceId,
+      'contentUri': f.contentUri,
+      'displayName': f.displayName,
+      'relativePath': f.relativePath,
+      'mime': f.mime,
+      'sizeBytes': f.sizeBytes,
+      'modifiedAt': f.modifiedAt?.millisecondsSinceEpoch,
+      'capturedAt': f.capturedAt?.millisecondsSinceEpoch,
+      'addedAt': f.addedAt?.millisecondsSinceEpoch,
+      'durationMs': f.durationMs,
+      'width': f.width,
+      'height': f.height,
+      'mediaKind': f.mediaKind.name,
+      'fingerprint': f.fingerprint,
+      'protected': f.protected,
+      'accessStatus': f.accessStatus.name,
+      'scanGeneration': f.scanGeneration,
+      'contentSignature': f.contentSignature,
+      'sourceKind': f.sourceKind,
+    };
+  }
+
+  static DateTime? _date(dynamic milliseconds) =>
+      milliseconds is num
+      ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt())
       : null;
 
   void _schedulePersist() {
@@ -126,7 +181,9 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void> _persistSnapshot() async {
     final file = _indexFile;
     if (file == null) return;
-    final payload = {
+    final payload = <String, dynamic>{
+      'schemaVersion': schemaVersion,
+      'publishedAt': _publishedAt?.millisecondsSinceEpoch,
       'volumes': _volumes.values
           .map(
             (v) => {
@@ -150,37 +207,15 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
             },
           )
           .toList(),
-      'files': _files.values
-          .map(
-            (f) => {
-              'id': f.id,
-              'sourceId': f.sourceId,
-              'contentUri': f.contentUri,
-              'displayName': f.displayName,
-              'relativePath': f.relativePath,
-              'mime': f.mime,
-              'sizeBytes': f.sizeBytes,
-              'modifiedAt': f.modifiedAt?.millisecondsSinceEpoch,
-              'capturedAt': f.capturedAt?.millisecondsSinceEpoch,
-              'addedAt': f.addedAt?.millisecondsSinceEpoch,
-              'durationMs': f.durationMs,
-              'width': f.width,
-              'height': f.height,
-              'mediaKind': f.mediaKind.name,
-              'fingerprint': f.fingerprint,
-              'protected': f.protected,
-              'accessStatus': f.accessStatus.name,
-              'scanGeneration': f.scanGeneration,
-              'contentSignature': f.contentSignature,
-              'sourceKind': f.sourceKind,
-            },
-          )
-          .toList(),
+      'files': _published.values.map(_fileToJson).toList(),
+      'receipts': _receipts.values.map((r) => r.toJson()).toList(),
     };
     final temporary = File('${file.path}.tmp');
     await temporary.writeAsString(jsonEncode(payload), flush: true);
     await temporary.rename(file.path);
   }
+
+  // ----- Leitura -----
 
   @override
   Future<List<StorageVolume>> listVolumes() async {
@@ -211,21 +246,29 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     DateTime? after,
     int? limit,
     int? offset,
+    bool includeStaged = false,
   }) async {
     await _ensureLoaded();
-    var result = _files.values.where((f) {
+    final source = includeStaged && _staged.isNotEmpty
+        ? _mergeForPreview()
+        : _published.values;
+    var result = source.where((f) {
+      if (!_sourceAuthorized(f)) return false;
       if (sourceId != null && f.sourceId != sourceId) return false;
       if (mime != null && f.mime != mime) return false;
       if (minSize != null && (f.sizeBytes ?? 0) < minSize) return false;
       if (maxSize != null && (f.sizeBytes ?? 0) > maxSize) return false;
-      if (before != null && (f.modifiedAt ?? DateTime.now()).isAfter(before))
+      if (before != null && (f.modifiedAt ?? DateTime.now()).isAfter(before)) {
         return false;
-      if (after != null && (f.modifiedAt ?? DateTime.now()).isBefore(after))
+      }
+      if (after != null && (f.modifiedAt ?? DateTime.now()).isBefore(after)) {
         return false;
+      }
       return true;
     }).toList();
 
-    // Ordenar por data de modificação decrescente
+    // Ordenação estável por data de modificação decrescente. A biblioteca
+    // aplica a ordenação escolhida pelo utilizador.
     result.sort((a, b) {
       final da = a.modifiedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       final db = b.modifiedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -240,10 +283,117 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   @override
   Future<IndexedFile?> getFile(String id) async {
     await _ensureLoaded();
-    return _files[id];
+    return _published[id] ?? _staged[id];
   }
 
-  // ----- Métodos auxiliares para preenchimento (usados pelo scanner) -----
+  /// Versão publicada, independentemente da análise em curso.
+  Future<List<IndexedFile>> publishedFiles() async {
+    await _ensureLoaded();
+    return _published.values.where(_sourceAuthorized).toList();
+  }
+
+  /// Ficheiros já encontrados na análise em curso (para exploração parcial).
+  Future<List<IndexedFile>> stagedFiles() async {
+    await _ensureLoaded();
+    return _staged.values.where(_sourceAuthorized).toList();
+  }
+
+  DateTime? get publishedAt => _publishedAt;
+
+  DateTime? get stagingStartedAt => _stagingStartedAt;
+
+  bool get isStaging => _staging;
+
+  bool get hasPublishedSnapshot => _publishedAt != null || _published.isNotEmpty;
+
+  int get fileCount => _published.values.where(_sourceAuthorized).length;
+
+  int get stagedFileCount => _staged.length;
+
+  int get totalBytes => _published.values
+      .where(_sourceAuthorized)
+      .fold(0, (sum, f) => sum + (f.sizeBytes ?? 0));
+
+  int get stagedBytes =>
+      _staged.values.fold(0, (sum, f) => sum + (f.sizeBytes ?? 0));
+
+  // ----- Preparação e publicação da análise -----
+
+  Future<void> beginScan() async {
+    await _ensureLoaded();
+    _staged.clear();
+    _staging = true;
+    _stagingStartedAt = DateTime.now();
+  }
+
+  Future<void> stageFiles(Iterable<IndexedFile> files) async {
+    await _ensureLoaded();
+    _staging = true;
+    for (final file in files) {
+      final identity = _identity(file);
+      final existing = _staged.values.where((f) => _identity(f) == identity);
+      if (existing.isEmpty) {
+        _staged[file.id] = file;
+      } else if (_sourceRank(file) < _sourceRank(existing.first)) {
+        _staged.remove(existing.first.id);
+        _staged[file.id] = file;
+      }
+    }
+  }
+
+  /// Publica a análise preparada, deduplicando por identidade verificada.
+  ///
+  /// O identificador de um ficheiro já publicado é preservado para que
+  /// seleções e correções de data continuem a apontar para o mesmo item.
+  Future<DateTime> publishScan() async {
+    await _ensureLoaded();
+    final previousIds = <String, String>{};
+    for (final file in _published.values) {
+      previousIds.putIfAbsent(_identity(file), () => file.id);
+    }
+
+    final byIdentity = <String, IndexedFile>{};
+    for (final file in _staged.values) {
+      final identity = _identity(file);
+      final current = byIdentity[identity];
+      if (current == null || _sourceRank(file) < _sourceRank(current)) {
+        byIdentity[identity] = file;
+      }
+    }
+
+    final published = <String, IndexedFile>{};
+    for (final entry in byIdentity.entries) {
+      final file = entry.value;
+      final preservedId = previousIds[entry.key];
+      var id = preservedId ?? file.id;
+      if (published.containsKey(id)) {
+        id = '${file.id}_${published.length}';
+      }
+      published[id] = preservedId == null || preservedId == file.id
+          ? file
+          : file.copyWith(id: id);
+    }
+
+    _published
+      ..clear()
+      ..addAll(published);
+    _staged.clear();
+    _staging = false;
+    _stagingStartedAt = null;
+    _publishedAt = DateTime.now();
+    await flush();
+    return _publishedAt!;
+  }
+
+  /// Descarta a análise em curso. A versão publicada fica intacta.
+  Future<void> discardScan() async {
+    await _ensureLoaded();
+    _staged.clear();
+    _staging = false;
+    _stagingStartedAt = null;
+  }
+
+  // ----- Compatibilidade com o scanner e testes anteriores -----
 
   Future<void> setVolumes(List<StorageVolume> volumes) async {
     await _ensureLoaded();
@@ -257,43 +407,189 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void> setSources(List<StorageSource> sources) async {
     await _ensureLoaded();
     _sources.clear();
-    _sources.clear();
     for (final s in sources) {
       _sources[s.id] = s;
     }
     _schedulePersist();
   }
 
-  Future<void> setFiles(List<IndexedFile> files) async {
+  Future<void> updateSourcePermission(
+    String sourceId,
+    PermissionState state, {
+    String coverage = 'unknown',
+  }) async {
     await _ensureLoaded();
-    _files.clear();
-    for (final f in files) {
-      _files[f.id] = f;
+    final current = _sources[sourceId];
+    if (current == null) {
+      _sources[sourceId] = StorageSource(
+        id: sourceId,
+        kind: StorageSourceKind.mediaStore,
+        permissionState: state,
+        coverage: coverage,
+      );
+    } else {
+      _sources[sourceId] = StorageSource(
+        id: current.id,
+        kind: current.kind,
+        rootUri: current.rootUri,
+        permissionState: state,
+        coverage: coverage,
+      );
     }
     _schedulePersist();
   }
 
-  Future<void> addFiles(List<IndexedFile> files) async {
+  /// Publica diretamente uma lista (usado em testes e migrações explícitas).
+  Future<void> setFiles(List<IndexedFile> files) async {
     await _ensureLoaded();
-    for (final f in files) {
-      _files[f.id] = f;
-    }
-    _schedulePersist();
+    _staged
+      ..clear()
+      ..addEntries(files.map((f) => MapEntry(f.id, f)));
+    _staging = true;
+    await publishScan();
   }
+
+  /// Acrescenta ficheiros à análise em curso.
+  Future<void> addFiles(List<IndexedFile> files) => stageFiles(files);
 
   Future<void> clearFiles() async {
     await _ensureLoaded();
-    _files.clear();
+    _published.clear();
+    _staged.clear();
+    _staging = false;
+    _publishedAt = null;
     _schedulePersist();
   }
 
+  /// Mantém apenas os ficheiros indicados de uma fonte na análise em curso.
   Future<void> retainSourceFiles(String sourceId, Set<String> ids) async {
     await _ensureLoaded();
-    _files.removeWhere(
+    _staged.removeWhere(
       (id, file) => file.sourceId == sourceId && !ids.contains(id),
     );
     _schedulePersist();
   }
 
-  int get fileCount => _files.length;
+  Future<void> removeFiles(Iterable<String> ids) async {
+    await _ensureLoaded();
+    for (final id in ids) {
+      _published.remove(id);
+      _staged.remove(id);
+    }
+    await flush();
+  }
+
+  // ----- Comprovativos e correções de data -----
+
+  Map<String, ReceiptRecord> get receipts => Map.unmodifiable(_receipts);
+
+  ReceiptRecord? receiptFor(String fileId) => _receipts[fileId];
+
+  DateTime? paymentDateFor(String fileId) {
+    final record = _receipts[fileId];
+    return record?.paymentDate;
+  }
+
+  Future<void> saveReceipt(ReceiptRecord record) async {
+    await _ensureLoaded();
+    if (record.fileId.isEmpty) return;
+    _receipts[record.fileId] = record;
+    _schedulePersist();
+  }
+
+  /// Guarda uma correção local da data de pagamento sem tocar no documento.
+  Future<void> setPaymentDate(String fileId, DateTime date) async {
+    await _ensureLoaded();
+    final current = _receipts[fileId];
+    _receipts[fileId] = current == null
+        ? ReceiptRecord(
+            fileId: fileId,
+            category: 'receipt',
+            paymentDate: date,
+            confidence: 1.0,
+            reasonCodes: const ['data-corrigida-pelo-utilizador'],
+            dateCorrectedByUser: true,
+            updatedAt: DateTime.now(),
+          )
+        : current.copyWith(
+            paymentDate: date,
+            dateCorrectedByUser: true,
+            updatedAt: DateTime.now(),
+          );
+    _schedulePersist();
+  }
+
+  // ----- Identidade e autorização -----
+
+  String _identity(IndexedFile file) {
+    final signature = file.contentSignature?.trim();
+    final fingerprint = file.fingerprint?.trim();
+    final content = (signature != null && signature.isNotEmpty)
+        ? 'sig:$signature'
+        : (fingerprint != null && fingerprint.isNotEmpty)
+        ? 'fp:$fingerprint'
+        : null;
+
+    if (content != null) {
+      // A mesma cópia vista por outra fonte tem o mesmo conteúdo e o mesmo
+      // caminho/nome. Cópias distintas do mesmo conteúdo (por exemplo em pastas
+      // diferentes) continuam a ser entradas separadas para poderem ser
+      // revistas como duplicados.
+      final path = file.relativePath?.trim();
+      final location = path != null && path.isNotEmpty
+          ? path
+          : file.displayName?.trim() ?? '';
+      return location.isEmpty ? content : '$content|at:$location';
+    }
+
+    final uri = file.contentUri.trim();
+    if (uri.isNotEmpty) return 'uri:$uri';
+    return 'id:${file.id}';
+  }
+
+  int _sourceRank(IndexedFile file) {
+    switch (file.sourceKind) {
+      case 'whatsapp_media':
+      case 'whatsapp':
+        return 0;
+      case 'media_store':
+      case 'mediastore':
+        return 1;
+      case 'shared_storage_all_files':
+      case 'all_files':
+        return 2;
+      case 'saf':
+        return 3;
+      default:
+        return 4;
+    }
+  }
+
+  bool _sourceAuthorized(IndexedFile file) {
+    if (_sources.isEmpty) return true;
+    final source = _sources[file.sourceId];
+    if (source == null) return true;
+    return source.permissionState == PermissionState.granted ||
+        source.permissionState == PermissionState.limited ||
+        source.permissionState == PermissionState.unknown;
+  }
+
+  List<IndexedFile> _mergeForPreview() {
+    final merged = <String, IndexedFile>{};
+    final identities = <String, String>{};
+    for (final file in [..._published.values, ..._staged.values]) {
+      final identity = _identity(file);
+      final existing = identities[identity];
+      if (existing == null) {
+        identities[identity] = file.id;
+        merged[file.id] = file;
+      } else {
+        final current = merged[existing];
+        if (current == null || _sourceRank(file) < _sourceRank(current)) {
+          merged[existing] = file;
+        }
+      }
+    }
+    return merged.values.toList();
+  }
 }

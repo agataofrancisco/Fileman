@@ -311,12 +311,44 @@ class StorageService {
   }
 
   /// Abre as definições de armazenamento do Android.
-  static Future<void> openSystemStorageSettings() async {
-    try {
+  static Future<void> openSystemStorageSettings() async {    try {
       await _channel.invokeMethod('openSystemStorageSettings');
     } on PlatformException catch (e) {
       throw StorageException(
         e.message ?? 'Falha ao abrir definições do sistema',
+        e.code,
+      );
+    }
+  }
+
+  /// Abre a Reciclagem do sistema quando o fabricante a expõe.
+  /// Devolve `false` quando não existe um ecrã acessível.
+  static Future<bool> openTrash() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('openTrash');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Verifica se o acesso de utilização está concedido (cache de terceiros).
+  static Future<bool> hasUsageAccess() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('hasUsageAccess');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Abre as definições de acesso de utilização do Android.
+  static Future<void> openUsageAccessSettings() async {
+    try {
+      await _channel.invokeMethod('openUsageAccessSettings');
+    } on PlatformException catch (e) {
+      throw StorageException(
+        e.message ?? 'Falha ao abrir acesso de utilização',
         e.code,
       );
     }

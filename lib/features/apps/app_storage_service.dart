@@ -10,6 +10,8 @@ class InstalledApp {
   final String? versionName;
   final bool isSystem;
   final int? apkSizeBytes;
+  final int? cacheBytes;
+  final String cacheSource;
   final DateTime? installedAt;
   final DateTime? updatedAt;
 
@@ -19,9 +21,14 @@ class InstalledApp {
     this.versionName,
     this.isSystem = false,
     this.apkSizeBytes,
+    this.cacheBytes,
+    this.cacheSource = 'unavailable',
     this.installedAt,
     this.updatedAt,
   });
+
+  /// A métrica de cache só existe com acesso de utilização concedido.
+  bool get hasMeasuredCache => cacheBytes != null && cacheSource == 'system';
 
   factory InstalledApp.fromMap(Map<String, dynamic> map) {
     final packageName = (map['packageName'] as String?)?.trim() ?? '';
@@ -32,6 +39,8 @@ class InstalledApp {
       versionName: (map['versionName'] as String?)?.trim(),
       isSystem: map['isSystem'] == true,
       apkSizeBytes: (map['apkSizeBytes'] as num?)?.toInt(),
+      cacheBytes: (map['cacheBytes'] as num?)?.toInt(),
+      cacheSource: map['cacheSource'] as String? ?? 'unavailable',
       installedAt: _dateFromMilliseconds(map['installedAtMs']),
       updatedAt: _dateFromMilliseconds(map['updatedAtMs']),
     );
@@ -132,6 +141,41 @@ class AppStorageService {
 
   Future<void> openSystemStorageSettings() {
     return StorageService.openSystemStorageSettings();
+  }
+
+  Future<bool> hasUsageAccess() {
+    return StorageService.hasUsageAccess();
+  }
+
+  Future<void> openUsageAccessSettings() {
+    return StorageService.openUsageAccessSettings();
+  }
+
+  /// Ordena por cache medida quando o acesso está concedido; caso contrário
+  /// mantém a ordem por APK. Valores desconhecidos ficam sempre no fim.
+  List<InstalledApp> sortApps(List<InstalledApp> apps, {required bool byCache}) {
+    final sorted = [...apps];
+    if (byCache) {
+      sorted.sort((a, b) {
+        final cacheA = a.cacheBytes;
+        final cacheB = b.cacheBytes;
+        if (cacheA == null && cacheB == null) {
+          return (b.apkSizeBytes ?? 0).compareTo(a.apkSizeBytes ?? 0);
+        }
+        if (cacheA == null) return 1;
+        if (cacheB == null) return -1;
+        final byCacheSize = cacheB.compareTo(cacheA);
+        if (byCacheSize != 0) return byCacheSize;
+        return (b.apkSizeBytes ?? 0).compareTo(a.apkSizeBytes ?? 0);
+      });
+    } else {
+      sorted.sort((a, b) {
+        final byApk = (b.apkSizeBytes ?? 0).compareTo(a.apkSizeBytes ?? 0);
+        if (byApk != 0) return byApk;
+        return a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      });
+    }
+    return sorted;
   }
 
   static String formatBytes(int bytes) {

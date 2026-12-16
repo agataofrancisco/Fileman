@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:livre/app/theme/app_theme.dart';
+import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
+import 'package:livre/domain/entities/receipt_record.dart';
 import 'package:livre/features/ocr/document_taxonomy.dart';
 import 'package:livre/features/ocr/ocr_service.dart';
+import 'package:livre/features/ocr/payment_date_parser.dart';
 import 'package:livre/features/jev/jev_models.dart';
 import 'package:livre/features/jev/jev_service.dart';
 
@@ -21,7 +25,14 @@ import 'package:livre/features/jev/jev_service.dart';
 ///   e não usa o Jev/TypeSafe (classificação comercial, change 09).
 /// - `deleteAuthorized` é sempre false: a classificação nunca autoriza eliminação.
 class ClassificationScreen extends StatefulWidget {
-  const ClassificationScreen({super.key});
+  /// URI já conhecido (por exemplo, aberto a partir da secção WhatsApp).
+  final String? initialUri;
+
+  /// Identificador do ficheiro no inventário local. Quando presente, os
+  /// metadados da classificação ficam guardados no índice.
+  final String? fileId;
+
+  const ClassificationScreen({super.key, this.initialUri, this.fileId});
 
   @override
   State<ClassificationScreen> createState() => _ClassificationScreenState();
@@ -29,6 +40,7 @@ class ClassificationScreen extends StatefulWidget {
 
 class _ClassificationScreenState extends State<ClassificationScreen> {
   final _ocrService = OcrService.shared;
+  final _repository = StorageInventoryRepositoryImpl.shared;
   final _uriController = TextEditingController();
 
   String _extractedText = '';
@@ -41,6 +53,15 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   final _jevService = jevService;
   JevClassifyResponse? _jevResult;
   JevConsentScope _jevConsentScope = JevConsentScope.none;
+
+  @override
+  void initState() {
+    super.initState();
+    final uri = widget.initialUri?.trim();
+    if (uri != null && uri.isNotEmpty) {
+      _uriController.text = uri;
+    }
+  }
 
   @override
   void dispose() {
@@ -87,11 +108,48 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     });
 
     final classification = DocumentTaxonomy.classify(_extractedText);
+    await _persistReceiptMetadata(classification);
     if (!mounted) return;
     setState(() {
       _classification = classification;
       _classifying = false;
     });
+  }
+
+  /// Guarda apenas metadados locais (categoria, data, confiança e motivos).
+  ///
+  /// O texto extraído nunca é persistido. Se o utilizador já tinha corrigido a
+  /// data, a correção manual prevalece sobre uma nova leitura do OCR.
+  Future<void> _persistReceiptMetadata(
+    DocumentClassification classification,
+  ) async {
+    final fileId = widget.fileId;
+    if (fileId == null || fileId.isEmpty) return;
+
+    final existing = _repository.receiptFor(fileId);
+    DateTime? paymentDate;
+    if (classification.category == DocumentCategory.receipt) {
+      paymentDate = existing?.dateCorrectedByUser == true
+          ? existing?.paymentDate
+          : PaymentDateParser.parse(_extractedText);
+    }
+
+    try {
+      await _repository.saveReceipt(
+        ReceiptRecord(
+          fileId: fileId,
+          category: classification.category.name,
+          paymentDate: paymentDate,
+          confidence: classification.confidence,
+          reasonCodes: classification.reasonCodes,
+          taxonomyVersion: classification.taxonomyVersion,
+          dateCorrectedByUser: existing?.dateCorrectedByUser ?? false,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    } catch (_) {
+      // Uma falha ao guardar metadados não impede a classificação no ecrã.
+    }
   }
 
   Future<void> _toggleJevEnabled(bool value) async {
@@ -150,10 +208,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('OCR local e classificação'),
-        backgroundColor: const Color(0xFF0B0F19),
-      ),
+      appBar: AppBar(title: const Text('OCR local e classificação')),
       body: _ocrInFlight || _classifying || _jevInFlight
           ? const Center(child: CircularProgressIndicator())
           : Padding(
@@ -191,12 +246,12 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           controller: _uriController,
           decoration: InputDecoration(
             hintText: 'content://media/external/images/media/123',
-            hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+            hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 12),
             filled: true,
-            fillColor: const Color(0xFF151B2A),
+            fillColor: AppColors.surface,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFF1E293B)),
+              borderSide: const BorderSide(color: AppColors.border),
             ),
           ),
           style: const TextStyle(fontSize: 12),
@@ -205,7 +260,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
         const SizedBox(height: 4),
         const Text(
           'Obtenha o URI no ecrã de ficheiros (MediaStore).',
-          style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+          style: TextStyle(color: AppColors.textMuted, fontSize: 11),
         ),
       ],
     );
@@ -219,8 +274,8 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
         icon: const Icon(Icons.text_fields),
         label: const Text('Extrair texto (OCR local)'),
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF8B5CF6),
-          foregroundColor: Colors.white,
+          backgroundColor: AppColors.orange,
+          foregroundColor: AppColors.textPrimary,
         ),
       ),
     );
@@ -240,13 +295,17 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF151B2A),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF1E293B)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Text(
             _extractedText,
-            style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12, height: 1.4),
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 12,
+              height: 1.4,
+            ),
             maxLines: 12,
             overflow: TextOverflow.ellipsis,
           ),
@@ -259,8 +318,8 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
             icon: const Icon(Icons.category),
             label: const Text('Classificar (taxonomia local)'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFA78BFA),
-              side: const BorderSide(color: Color(0xFF2A1F3D)),
+              foregroundColor: AppColors.orange,
+              side: const BorderSide(color: AppColors.orange),
             ),
           ),
         ),
@@ -272,10 +331,10 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     final c = _classification!;
     return Card(
       margin: const EdgeInsets.only(top: 16),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFF1E293B)),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -284,26 +343,26 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.category, color: Color(0xFFA78BFA), size: 20),
+                const Icon(Icons.category, color: AppColors.orange, size: 20),
                 const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'Categoria sugerida',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2A1F3D),
+                    color: AppColors.orangeSoft,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     c.confidence >= 0.6 ? 'Classificado' : 'Baixa confiança',
                     style: TextStyle(
                       color: c.confidence >= 0.6
-                          ? const Color(0xFF22C55E)
-                          : const Color(0xFFF59E0B),
+                          ? AppColors.success
+                          : AppColors.warning,
                       fontSize: 9,
                       fontWeight: FontWeight.bold,
                     ),
@@ -314,12 +373,12 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
             const SizedBox(height: 8),
             Text(
               '${c.categoryLabel}${c.subcategory != null ? ' • ${c.subcategory!}' : ''}',
-              style: const TextStyle(color: Colors.white, fontSize: 16),
+              style: const TextStyle(color: AppColors.textPrimary, fontSize: 16),
             ),
             const SizedBox(height: 6),
             Text(
               'Confiança: ${(c.confidence * 100).toStringAsFixed(0)}%  •  Taxonomia: ${c.taxonomyVersion}',
-              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
             ),
             if (c.reasonCodes.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -331,13 +390,13 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                       (code) => Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2A1F3D),
+                          color: AppColors.surfaceMuted,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           code,
                           style: const TextStyle(
-                            color: Color(0xFF94A3B8),
+                            color: AppColors.textSecondary,
                             fontSize: 9,
                           ),
                         ),
@@ -347,15 +406,22 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
               ),
             ],
             const SizedBox(height: 8),
-            Row(
+            const Row(
               children: [
-                const Icon(Icons.info_outline, size: 16, color: Color(0xFF94A3B8)),
-                const SizedBox(width: 6),
+                Icon(
+                  Icons.info_outline,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+                SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Regras determinísticas (palavras-chave). Não é IA e não usa o Jev/TypeSafe. '
                     'A classificação nunca autoriza eliminação.',
-                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 10),
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
               ],
@@ -369,10 +435,10 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   Widget _buildJevSection() {
     return Card(
       margin: const EdgeInsets.only(top: 16),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFF1E293B)),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -381,19 +447,29 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.smart_toy, color: Color(0xFFF59E0B), size: 20),
+                const Icon(
+                  Icons.smart_toy,
+                  color: AppColors.warning,
+                  size: 20,
+                ),
                 const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Classificação comercial Jev/TypeSafe',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
                       ),
-                      const Text(
+                      Text(
                         'Beta · opt-in · visão experimental · sem conta obrigatória',
-                        style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 11,
+                        ),
                       ),
                     ],
                   ),
@@ -401,7 +477,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                 Switch(
                   value: _jevService.jevEnabled,
                   onChanged: _toggleJevEnabled,
-                  activeColor: const Color(0xFF8B5CF6),
+                  activeThumbColor: AppColors.orange,
                 ),
               ],
             ),
@@ -418,8 +494,8 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text('Classificar via Jev/TypeSafe'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF59E0B),
-                    foregroundColor: Colors.black,
+                    backgroundColor: AppColors.warning,
+                    foregroundColor: Colors.white,
                   ),
                 ),
               ),
@@ -428,7 +504,11 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
               const Text(
                 'Ative o interruptor para usar a classificação comercial Jev/TypeSafe (beta). '
                 'Não envia imagens nem texto sem o seu consentimento explícito.',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.4),
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
               ),
           ],
         ),
@@ -441,21 +521,30 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1523),
+        color: AppColors.surfaceMuted,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
-          const Icon(Icons.account_balance_wallet, size: 16, color: Color(0xFF94A3B8)),
+          const Icon(
+            Icons.account_balance_wallet,
+            size: 16,
+            color: AppColors.textSecondary,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Orçamento da sessão',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                const Text(
+                  'Orçamento da sessão',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
                 Text('${b.spentCents} cêntimos / ${b.limitCents} cêntimos',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               ],
@@ -463,7 +552,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           ),
           if (b.budgetExceeded)
             const Text('Esgotado',
-                style: TextStyle(color: Color(0xFFEF4444), fontSize: 11, fontWeight: FontWeight.bold)),
+                style: TextStyle(color: AppColors.error, fontSize: 11, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -473,7 +562,10 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Consentimento', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+        const Text(
+          'Consentimento',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -507,7 +599,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
     final r = _jevResult!;
     return Card(
       margin: const EdgeInsets.only(top: 10),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -517,20 +609,28 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             const SizedBox(height: 6),
             Text('${r.category}${r.subcategory != null ? ' • ${r.subcategory!}' : ''}',
-                style: const TextStyle(color: Colors.white, fontSize: 16)),
+                style: const TextStyle(color: AppColors.textPrimary, fontSize: 16)),
             const SizedBox(height: 4),
             Text(
               'Confiança: ${(r.confidence ?? 0) * 100}%  •  Modelo: ${r.modelId}  •  Sensível: ${r.sensitive ? 'sim' : 'não'}',
-              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
             ),
             if (r.reasonCodes.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text('Razões: ${r.reasonCodes.join(', ')}',
-                  style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 10,
+                  )),
             ],
             const SizedBox(height: 6),
-            Text('Nunca autoriza eliminação (deleteAuthorized = false).',
-                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+            const Text(
+              'Nunca autoriza eliminação (deleteAuthorized = false).',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
+            ),
           ],
         ),
       ),
@@ -542,13 +642,13 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1110),
+        color: AppColors.orangeSoft,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF3E2723)),
+        border: Border.all(color: AppColors.orange),
       ),
       child: Text(
         message,
-        style: const TextStyle(color: Color(0xFFF59E0B), fontSize: 11),
+        style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
       ),
     );
   }
@@ -558,13 +658,13 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1F2D),
+        color: AppColors.surfaceMuted,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF2A4A6D)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Text(
         message,
-        style: const TextStyle(color: Color(0xFF93C5FD), fontSize: 11),
+        style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
       ),
     );
   }
@@ -574,9 +674,9 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
       margin: const EdgeInsets.only(top: 20),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF151B2A),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        border: Border.all(color: AppColors.border),
       ),
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,19 +688,19 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
           SizedBox(height: 6),
           Text(
             '• OCR local via ML Kit (texto fica no dispositivo).',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
           Text(
             '• Primeira utilização pode descarregar o modelo do ML Kit (ligação à Internet uma única vez).',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
           Text(
             '• Classificação por regras determinísticas (pt-AO / inglês). Não envia dados para o Jev/TypeSafe.',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
           Text(
             '• A classificação nunca autoriza eliminação de ficheiros (deleteAuthorized = false).',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, height: 1.4),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 11, height: 1.4),
           ),
         ],
       ),

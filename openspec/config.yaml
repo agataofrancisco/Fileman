@@ -97,3 +97,7 @@ changes:
     status: "done"
     gate: "device_validation_recommended"
     notes: "Hardening Play: escopo minimo de permissoes (sem QUERY_ALL_PACKAGES/MANAGE_EXTERNAL_STORAGE/PACKAGE_USAGE_STATS/AccessibilityService), INTERNET justificada, R8/minify em release com proguard-rules.pro, privacy policy pt-AO, play-compliance e security-checklist atualizados. PENDING_DEVICE_VALIDATION."
+  - id: "improve-storage-cleanup-flow"
+    status: "in_progress"
+    gate: "device_validation_required"
+    notes: "Inventario publicado so apos analise concluida; Inicio com espaco livre, WhatsApp e Para rever; comprovativos com seis meses de calendario; revisao contextual com desfazer e falhas reabriveis; hub WhatsApp por tipo/mes; cache de outras apps so com acesso de utilizacao (Indisponivel, nunca zero); sistema visual claro quente em todo o fluxo alcancavel. Testes: flutter test 53/53; analyze sem erros. PENDING_DEVICE_VALIDATION: 3.1, 3.2, 4.4."

@@ -18,6 +18,10 @@
     <!-- A leitura ampla é opcional e só é ativada pelo utilizador nas Definições. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
+    <!-- Acesso de utilização opcional: mede cache de outras apps sem aceder a
+         dados privados. O utilizador concede-o explicitamente nas Definições. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
     <application
         android:label="Espaceiro"
         android:name="${applicationName}"

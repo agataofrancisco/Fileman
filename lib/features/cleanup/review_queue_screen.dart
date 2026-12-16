@@ -1,8 +1,9 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
@@ -81,12 +82,12 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF151B2A),
+        backgroundColor: AppColors.surface,
         title: Text(
           uris.every((uri) => uri.startsWith('file:'))
               ? 'Eliminar ficheiros selecionados?'
               : 'Mover fila para o lixo?',
-          style: TextStyle(color: Colors.white),
+
         ),
         content: Text(
           uris.every((uri) => uri.startsWith('file:'))
@@ -95,7 +96,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
               : 'Vai pedir ao sistema para mover ${_pending.length} item(s) '
                     '(${_formatBytes(_selectedBytes)}) para o lixo. '
                     'Nada é eliminado sem a confirmação do sistema.',
-          style: const TextStyle(color: Color(0xFF94A3B8), height: 1.4),
+          style: const TextStyle(color: AppColors.textSecondary, height: 1.4),
         ),
         actions: [
           TextButton(
@@ -111,7 +112,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                   : 'Mover para o lixo',
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
+              backgroundColor: AppColors.error,
             ),
           ),
         ],
@@ -225,8 +226,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           success ? 'Operação concluída. Consulte o relatório.' : 'Operação concluída com falhas ou cancelada. Consulte o relatório.',
         ),
         backgroundColor: success
-            ? const Color(0xFF22C55E)
-            : const Color(0xFFF59E0B),
+            ? AppColors.success
+            : AppColors.warning,
       ),
     );
 
@@ -237,8 +238,9 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     if (bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024)
+    if (bytes < 1024 * 1024 * 1024) {
       return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
@@ -247,7 +249,6 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Fila de revisão'),
-        backgroundColor: const Color(0xFF0B0F19),
         actions: [
           IconButton(
             tooltip: 'Limpar fila',
@@ -281,22 +282,22 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   }
 
   Widget _buildEmpty() {
-    return Center(
+    return const Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.queue, size: 56, color: Color(0xFF64748B)),
-          const SizedBox(height: 14),
-          const Text(
+          Icon(Icons.queue, size: 56, color: AppColors.textMuted),
+          SizedBox(height: 14),
+          Text(
             'Fila de revisão vazia',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
-          const SizedBox(height: 6),
-          const Text(
+          SizedBox(height: 6),
+          Text(
             'Selecione ficheiros nos ecrãs de ficheiros grandes ou duplicados '
             'para revisá-los aqui antes de enviar para o lixo.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
         ],
       ),
@@ -306,7 +307,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   Widget _buildHeader() {
     return Container(
       padding: const EdgeInsets.all(16),
-      color: const Color(0xFF151B2A),
+      color: AppColors.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -315,12 +316,12 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2A1F3D),
+                  color: AppColors.orangeSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(
                   Icons.receipt_long,
-                  color: Color(0xFFA78BFA),
+                  color: AppColors.orange,
                   size: 20,
                 ),
               ),
@@ -334,23 +335,23 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           const SizedBox(height: 10),
           Text(
             '${_pending.length} item(s) • ${_formatBytes(_selectedBytes)} selecionados',
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
           const SizedBox(height: 10),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFF1A1110),
+              color: AppColors.orangeSoft,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF3E2723)),
+              border: Border.all(color: AppColors.orange),
             ),
             child: const Text(
               'A Espaceiro pede ao sistema para mover estes itens para o lixo. '
               'Nada é eliminado sem a sua confirmação. A fila é apenas nesta '
               'sessão: ao reiniciar a app, fica vazia.',
               style: TextStyle(
-                color: Color(0xFF94A3B8),
+                color: AppColors.textSecondary,
                 fontSize: 11,
                 height: 1.4,
               ),
@@ -376,12 +377,12 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         children: [
           Text(
             '${item.source} • ${item.category}',
-            style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
           ),
           if (item.sizeBytes != null && item.sizeBytes! > 0)
             Text(
               _formatBytes(item.sizeBytes!),
-              style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
             ),
         ],
       ),
@@ -389,17 +390,17 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         width: 32,
         height: 32,
         decoration: BoxDecoration(
-          color: const Color(0xFF2A1F3D),
+          color: AppColors.orangeSoft,
           borderRadius: BorderRadius.circular(8),
         ),
         child: const Icon(
           Icons.insert_drive_file,
           size: 18,
-          color: Color(0xFF94A3B8),
+          color: AppColors.textSecondary,
         ),
       ),
       value: isPending,
-      activeColor: const Color(0xFF8B5CF6),
+      activeColor: AppColors.orange,
       onChanged: _trashing ? null : (_) => _toggleItem(item),
       controlAffinity: ListTileControlAffinity.leading,
     );
@@ -413,8 +414,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         decoration: const BoxDecoration(
-          color: Color(0xFF151B2A),
-          border: Border(top: BorderSide(color: Color(0xFF1E293B))),
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -425,14 +426,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A1110),
+                  color: AppColors.orangeSoft,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFF3E2723)),
+                  border: Border.all(color: AppColors.orange),
                 ),
                 child: Text(
                   _trashError!,
                   style: const TextStyle(
-                    color: Color(0xFFF59E0B),
+                    color: AppColors.warning,
                     fontSize: 11,
                   ),
                 ),
@@ -452,7 +453,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                       Text(
                         _formatBytes(_selectedBytes),
                         style: const TextStyle(
-                          color: Color(0xFF94A3B8),
+                          color: AppColors.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -472,8 +473,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                     icon: const Icon(Icons.delete_outline),
                     label: const Text('Mover para o lixo'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFEF4444),
-                      disabledBackgroundColor: const Color(0xFF1E293B),
+                      backgroundColor: AppColors.error,
+                      disabledBackgroundColor: AppColors.border,
                     ),
                   ),
               ],
@@ -483,7 +484,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Itens sem URI não podem ser enviados ao lixo pela Espaceiro.',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10),
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
                 ),
               ),
           ],

@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 
 import 'app_storage_service.dart';
@@ -129,7 +130,7 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
         ),
         content: Text(
           'Isto remove apenas ficheiros temporários da própria Espaceiro '
-          '(${AppStorageService.formatBytes(own.totalCacheBytes)}). '
+          '(${formatStorageSize(own.totalCacheBytes)}). '
           'Não apaga dados internos, definições nem ficheiros de outras '
           'aplicações.',
           style: const TextStyle(color: AppColors.textSecondary, height: 1.4),
@@ -168,7 +169,7 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
         SnackBar(
           content: Text(
             freed > 0
-                ? '${AppStorageService.formatBytes(freed)} de cache libertados.'
+                ? '${formatStorageSize(freed)} de cache libertados.'
                 : 'Não havia cache para limpar.',
           ),
           backgroundColor:
@@ -486,7 +487,7 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
           const SizedBox(height: 10),
           Text(
             'Soma dos componentes acessíveis: '
-            '${AppStorageService.formatBytes(own.totalAccessibleBytes)}. '
+            '${formatStorageSize(own.totalAccessibleBytes)}. '
             'Não inclui bibliotecas nativas nem bases de dados do sistema.',
             style: const TextStyle(
               color: AppColors.textMuted,
@@ -565,7 +566,7 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                AppStorageService.formatBytes(bytes),
+                formatStorageSize(bytes),
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 15,
@@ -754,9 +755,9 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
       if (app.versionName != null && app.versionName!.isNotEmpty)
         'v${app.versionName}',
       app.hasMeasuredCache
-          ? 'Cache ${AppStorageService.formatBytes(app.cacheBytes!)}'
+          ? 'Cache ${formatStorageSize(app.cacheBytes!)}'
           : 'Cache: Indisponível',
-      if (apk != null) 'APK ${AppStorageService.formatBytes(apk)}',
+      if (apk != null) 'APK ${formatStorageSize(apk)}',
       if (app.isSystem) 'sistema',
     ];
 

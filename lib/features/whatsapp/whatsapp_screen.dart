@@ -1,6 +1,7 @@
 ﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
@@ -367,7 +368,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                         style: const TextStyle(fontSize: 13),
                       ),
                       subtitle: Text(
-                        '${_formatBytes(item.sizeBytes)} • '
+                        '${formatStorageSize(item.sizeBytes)} • '
                         '${item.folderPath ?? item.relativePath ?? 'WhatsApp'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -400,7 +401,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                       Expanded(
                         child: Text(
                           '${items.length} item(ns) • '
-                          '${_formatBytes(_selectedBytes)}',
+                          '${formatStorageSize(_selectedBytes)}',
                           style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 12,
@@ -507,7 +508,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                 children: [
                   Text(
                     'Vai eliminar ${_selected.length} ficheiro(s) '
-                    '(${_formatBytes(_selectedBytes)}). '
+                    '(${formatStorageSize(_selectedBytes)}). '
                     'O SAF não tem lixo: esta ação é permanente.',
                     style: const TextStyle(color: AppColors.textSecondary),
                   ),
@@ -862,7 +863,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
             const SizedBox(width: 12),
             Expanded(child: Text('${snapshot.totalItems} ficheiros')),
             Text(
-              _formatBytes(snapshot.totalBytes),
+              formatStorageSize(snapshot.totalBytes),
               style: const TextStyle(
                 color: AppColors.orange,
                 fontWeight: FontWeight.bold,
@@ -1072,7 +1073,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                     const SizedBox(height: 2),
                     Text(
                       '${folder.fileCount} ficheiro(s) • '
-                      '${_formatBytes(folder.totalBytes)}',
+                      '${formatStorageSize(folder.totalBytes)}',
                       style: const TextStyle(
                         color: AppColors.textMuted,
                         fontSize: 12,
@@ -1152,7 +1153,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
       ),
       subtitle: Text(
-        '${_formatBytes(item.sizeBytes)}'
+        '${formatStorageSize(item.sizeBytes)}'
         '${item.sizeKnown ? '' : ' (tamanho desconhecido)'} • '
         '${_formatDate(item.modifiedAt)}',
         style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
@@ -1187,7 +1188,7 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   Text(
-                    _formatBytes(_selectedBytes),
+                    formatStorageSize(_selectedBytes),
                     style: const TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 12,
@@ -1235,17 +1236,6 @@ class _WhatsappScreenState extends State<WhatsappScreen> {
     if (item.isVideo) return AppColors.success;
     if (item.isAudio) return const Color(0xFF3B82F6);
     return AppColors.warning;
-  }
-
-  String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   String _formatDate(DateTime? date) {

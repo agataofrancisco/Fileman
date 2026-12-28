@@ -507,6 +507,20 @@ class StorageService {
     }
   }
 
+  /// Espaço ocupado por todas as aplicações e respectivos dados.
+  ///
+  /// Devolve `null` quando não foi possível medir (sem acesso de utilização,
+  /// Android anterior ao 8 ou falha do sistema).
+  static Future<int?> getAppsTotalBytes() async {
+    try {
+      return await _channel.invokeMethod<int>('getAppsTotalBytes');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   // ========== SAF (Storage Access Framework) ==========
 
   /// Abre o picker do sistema para o utilizador escolher uma pasta (ex.: WhatsApp Media).

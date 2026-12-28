@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/file_date.dart';
@@ -81,18 +82,6 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
 
   bool get _allTrash => _markedFiles.isNotEmpty &&
       _markedFiles.every((file) => !file.contentUri.startsWith('file:'));
-
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
 
   String _formatDate(DateTime? date) {
     if (date == null) return 'Sem data';
@@ -188,7 +177,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
         files: _markedFiles,
         totalBytes: _markedBytes,
         allTrash: _allTrash,
-        formatBytes: _formatBytes,
+        formatBytes: formatStorageSize,
         onRemove: (id) {
           _removeMarked(id);
           Navigator.pop(context, false);
@@ -484,7 +473,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Text(
-                            _formatBytes(_markedBytes),
+                            formatStorageSize(_markedBytes),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -627,7 +616,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            '${_formatBytes(file.sizeBytes ?? 0)} · '
+            '${formatStorageSize(file.sizeBytes ?? 0)} · '
             '${_formatDate(info.date)} · ${info.origin.shortLabel}',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
@@ -695,7 +684,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
             Text(
               _marked.isEmpty
                   ? 'Todos os itens foram mantidos.'
-                  : '${_marked.length} itens marcados · ${_formatBytes(_markedBytes)}.',
+                  : '${_marked.length} itens marcados · ${formatStorageSize(_markedBytes)}.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),

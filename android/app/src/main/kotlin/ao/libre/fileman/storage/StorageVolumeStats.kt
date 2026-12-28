@@ -1,13 +1,19 @@
 package ao.libre.fileman.storage
 
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.os.storage.StorageManager
 import android.util.Log
 
 /**
- * Estatísticas reais dos volumes de armazenamento via StatFs.
+ * Estatísticas reais dos volumes de armazenamento.
+ *
+ * O espaço livre vem do StatFs. A capacidade do volume interno vem do
+ * StorageStatsManager (Android 8+), que inclui a partição do sistema e coincide
+ * com o valor das Definições; nas versões anteriores usa-se o StatFs.
  *
  * Não usa APIs privilegiadas nem MANAGE_EXTERNAL_STORAGE. Os valores são os
  * que o sistema reporta para o volume onde a app tem acesso.
@@ -41,7 +47,11 @@ object StorageVolumeStats {
                         } else {
                             "Armazenamento externo ${index}"
                         },
-                        totalBytes = stats.first,
+                        totalBytes = if (isPrimary) {
+                            deviceCapacity(context, stats.first)
+                        } else {
+                            stats.first
+                        },
                         freeBytes = stats.second,
                         mounted = Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED,
                         kind = if (isPrimary) "internal" else "external"
@@ -60,7 +70,7 @@ object StorageVolumeStats {
                     VolumeStats(
                         id = "primary",
                         displayName = "Armazenamento interno",
-                        totalBytes = stats.first,
+                        totalBytes = deviceCapacity(context, stats.first),
                         freeBytes = stats.second,
                         mounted = Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED,
                         kind = "internal"
@@ -69,6 +79,17 @@ object StorageVolumeStats {
             }
         }
         return result
+    }
+
+    private fun deviceCapacity(context: Context, partitionBytes: Long): Long {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return partitionBytes
+        return try {
+            val manager = context.getSystemService(StorageStatsManager::class.java)
+            maxOf(manager.getTotalBytes(StorageManager.UUID_DEFAULT), partitionBytes)
+        } catch (e: Exception) {
+            Log.w(TAG, "Capacidade do telefone indisponível: ${e.message}")
+            partitionBytes
+        }
     }
 
     private fun statFor(path: String): Pair<Long, Long>? {

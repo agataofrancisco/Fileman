@@ -25,6 +25,9 @@ class IndexedFile {
   final String? contentSignature;
   final String? sourceKind;
 
+  /// Volume do MediaStore; `null` quando o sistema não o indica.
+  final String? volumeName;
+
   const IndexedFile({
     required this.id,
     required this.sourceId,
@@ -46,6 +49,7 @@ class IndexedFile {
     required this.scanGeneration,
     this.contentSignature,
     this.sourceKind,
+    this.volumeName,
   });
 
   IndexedFile copyWith({
@@ -69,6 +73,7 @@ class IndexedFile {
     int? scanGeneration,
     String? contentSignature,
     String? sourceKind,
+    String? volumeName,
   }) {
     return IndexedFile(
       id: id ?? this.id,
@@ -91,6 +96,7 @@ class IndexedFile {
       scanGeneration: scanGeneration ?? this.scanGeneration,
       contentSignature: contentSignature ?? this.contentSignature,
       sourceKind: sourceKind ?? this.sourceKind,
+      volumeName: volumeName ?? this.volumeName,
     );
   }
 }

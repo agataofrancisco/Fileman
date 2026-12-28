@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
 import 'package:livre/features/scanner/storage_service.dart';
@@ -156,11 +157,6 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
           ),
     );
     context.push('/review');
-  }
-
-  String _formatBytes(int bytes) {
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   @override
@@ -393,7 +389,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             Text(
-              '${_formatBytes(item.sizeBytes)} • ${item.relativePath ?? 'WhatsApp'}',
+              '${formatStorageSize(item.sizeBytes)} • ${item.relativePath ?? 'WhatsApp'}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
@@ -453,7 +449,7 @@ class _WhatsappImageReviewScreenState extends State<WhatsappImageReviewScreen> {
           const SizedBox(height: 8),
           Text('Mantidas: $_kept'),
           Text(
-            'Para revisão de eliminação: ${_toDelete.length} • ${_formatBytes(_pendingBytes)}',
+            'Para revisão de eliminação: ${_toDelete.length} • ${formatStorageSize(_pendingBytes)}',
           ),
           const SizedBox(height: 20),
           if (_toDelete.isNotEmpty)

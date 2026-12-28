@@ -83,6 +83,26 @@ class AppStorageStats(private val context: Context, private val activity: Activi
     }
 
     /**
+     * Espaço ocupado por todas as aplicações e respectivos dados (que já incluem
+     * a cache). Devolve null quando não é possível medir. Pode demorar: não
+     * chamar na thread principal.
+     */
+    fun getAppsTotalBytes(): Long? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !hasUsageAccess()) return null
+        return try {
+            val manager = context.getSystemService(StorageStatsManager::class.java)
+            val stats = manager.queryStatsForUser(
+                StorageManager.UUID_DEFAULT,
+                Process.myUserHandle()
+            )
+            stats.appBytes + stats.dataBytes
+        } catch (e: Exception) {
+            Log.w(TAG, "Total das aplicações indisponível: ${e.message}")
+            null
+        }
+    }
+
+    /**
      * Obtém estatísticas de armazenamento de um pacote.
      * Sem acesso de utilização, devolve source="unknown" com capacidade para abrir definições.
      */

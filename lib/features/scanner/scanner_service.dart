@@ -317,6 +317,7 @@ class ScannerService {
             scanGeneration: _scanGeneration,
             sourceKind: item['sourceKind'] as String?,
             relativePath: item['relativePath'] as String?,
+            volumeName: item['volumeName'] as String?,
           ),
         );
 

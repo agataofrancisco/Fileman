@@ -36,8 +36,6 @@ class ReviewOverview {
   final List<ReviewSuggestion> suggestions;
   final int totalFiles;
   final int totalBytes;
-  final int freeBytes;
-  final int totalVolumeBytes;
   final int whatsappCount;
   final int whatsappBytes;
   final DateTime? publishedAt;
@@ -46,8 +44,6 @@ class ReviewOverview {
     required this.suggestions,
     required this.totalFiles,
     required this.totalBytes,
-    required this.freeBytes,
-    required this.totalVolumeBytes,
     required this.whatsappCount,
     required this.whatsappBytes,
     required this.publishedAt,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/file_date.dart';
@@ -170,18 +171,6 @@ class _WhatsappHubScreenState extends State<WhatsappHubScreen> {
     return ordered;
   }
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-
   String _formatDate(DateTime? date) {
     if (date == null) return 'Sem data';
     final local = date.toLocal();
@@ -301,7 +290,7 @@ class _WhatsappHubScreenState extends State<WhatsappHubScreen> {
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
                         Text(
-                          '${_whatsappFiles.length} itens · ${_formatBytes(totalBytes)}',
+                          '${_whatsappFiles.length} itens · ${formatStorageSize(totalBytes)}',
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 4),
@@ -449,7 +438,7 @@ class _WhatsappHubScreenState extends State<WhatsappHubScreen> {
               ),
               const Spacer(),
               Text(
-                '${group.files.length} · ${_formatBytes(group.bytes)}',
+                '${group.files.length} · ${formatStorageSize(group.bytes)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
@@ -509,7 +498,7 @@ class _WhatsappHubScreenState extends State<WhatsappHubScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${_formatBytes(file.sizeBytes ?? 0)} · ${_formatDate(info.date)}',
+                    '${formatStorageSize(file.sizeBytes ?? 0)} · ${_formatDate(info.date)}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   if (isDocument && record != null)
@@ -596,7 +585,7 @@ class _WhatsappHubScreenState extends State<WhatsappHubScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    _formatBytes(_selectedBytes),
+                    formatStorageSize(_selectedBytes),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],

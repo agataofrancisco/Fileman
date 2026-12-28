@@ -129,6 +129,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
       scanGeneration: (map['scanGeneration'] as num?)?.toInt() ?? 0,
       contentSignature: map['contentSignature'] as String?,
       sourceKind: map['sourceKind'] as String?,
+      volumeName: map['volumeName'] as String?,
     );
   }
 
@@ -154,6 +155,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
       'scanGeneration': f.scanGeneration,
       'contentSignature': f.contentSignature,
       'sourceKind': f.sourceKind,
+      if (f.volumeName != null) 'volumeName': f.volumeName,
     };
   }
 

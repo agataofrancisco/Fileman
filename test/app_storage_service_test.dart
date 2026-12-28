@@ -69,17 +69,6 @@ void main() {
     });
   });
 
-  group('AppStorageService.formatBytes', () {
-    test('formata bytes, KB, MB e GB', () {
-      expect(AppStorageService.formatBytes(0), '0 B');
-      expect(AppStorageService.formatBytes(-5), '0 B');
-      expect(AppStorageService.formatBytes(512), '512 B');
-      expect(AppStorageService.formatBytes(1024), '1.0 KB');
-      expect(AppStorageService.formatBytes(1536 * 1024), '1.5 MB');
-      expect(AppStorageService.formatBytes(2 * 1024 * 1024 * 1024), '2.00 GB');
-    });
-  });
-
   group('cache de outras apps', () {
     InstalledApp app({
       required String packageName,

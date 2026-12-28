@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:livre/app/format/storage_size.dart';
 import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/file_date.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
+import 'package:livre/domain/entities/storage_overview.dart';
+import 'package:livre/features/home/storage_overview_builder.dart';
+import 'package:livre/features/library/largest_folders.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
 /// Biblioteca de todos os ficheiros acessíveis.
@@ -14,16 +18,17 @@ import 'package:livre/widgets/media_thumbnail.dart';
 /// miniatura abre a revisão no item e na lista apresentados.
 class LibraryScreen extends StatefulWidget {
   final Map<String, dynamic>? arguments;
+  final StorageInventoryRepositoryImpl? repository;
 
-  const LibraryScreen({super.key, this.arguments});
+  const LibraryScreen({super.key, this.arguments, this.repository});
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  final StorageInventoryRepositoryImpl _repository =
-      StorageInventoryRepositoryImpl.shared;
+  late final StorageInventoryRepositoryImpl _repository =
+      widget.repository ?? StorageInventoryRepositoryImpl.shared;
   final ScrollController _scrollController = ScrollController();
 
   List<IndexedFile> _allFiles = [];
@@ -34,6 +39,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   int? _year;
   bool _receiptsOnly = false;
   Set<String>? _fileIds;
+  bool _showFolders = false;
+  String? _folder;
+  List<FolderUsage> _folders = const [];
+  Object? _foldersKey;
   late String _title;
   late FileSort _sort;
   int _visibleCount = 60;
@@ -50,7 +59,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (ids is List) {
       _fileIds = ids.map((id) => id.toString()).toSet();
     }
-    _sort = _receiptsOnly
+    _showFolders = arguments['showFolders'] == true;
+    _sort = arguments['sort'] == 'largest'
+        ? FileSort.largest
+        : _receiptsOnly
         ? FileSort.oldest
         : arguments['partial'] == true
         ? FileSort.newest
@@ -104,6 +116,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   };
 
   List<IndexedFile> get _filteredFiles {
+    final folder = _folder;
+    final files = folder == null
+        ? _filesInAllFolders
+        : _filesInAllFolders.where((f) => folderOf(f) == folder).toList();
+    return sortIndexedFiles(files, sort: _sort, paymentDates: _paymentDates);
+  }
+
+  List<IndexedFile> get _filesInAllFolders {
     var files = _allFiles;
     if (_fileIds != null) {
       files = files.where((file) => _fileIds!.contains(file.id)).toList();
@@ -125,11 +145,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         return date?.year == _year;
       }).toList();
     }
-    return sortIndexedFiles(
-      files,
-      sort: _sort,
-      paymentDates: _paymentDates,
-    );
+    return files;
   }
 
   String _categoryKey(IndexedFile file) {
@@ -175,18 +191,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return result;
   }
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-
   String _formatDate(DateTime date) {
     final local = date.toLocal();
     return '${local.day.toString().padLeft(2, '0')}/'
@@ -206,6 +210,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (_type != 'all') parts.add(_typeLabel(_type));
     if (_receiptsOnly) parts.add('Comprovativos');
     if (_year != null) parts.add('$_year');
+    if (_folder != null) parts.add(_folder!);
     return parts.isEmpty ? 'Sem filtros' : parts.join(' · ');
   }
 
@@ -216,6 +221,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
       } else {
         _selected.add(file.id);
       }
+    });
+  }
+
+  /// Só volta a somar as pastas quando mudam os ficheiros ou os filtros.
+  List<FolderUsage> _largestFolders() {
+    if (!_showFolders || _loading) return const [];
+    final key = (_allFiles, _type, _year, _receiptsOnly);
+    if (key != _foldersKey) {
+      _foldersKey = key;
+      _folders = topFolders(_filesInAllFolders);
+    }
+    return _folders;
+  }
+
+  void _selectFolder(String? folder) {
+    setState(() {
+      _folder = folder;
+      _visibleCount = 60;
+      // A selecção não pode incluir itens de pastas escondidas.
+      _selected.clear();
     });
   }
 
@@ -369,6 +394,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _type = type;
       _year = year;
       _receiptsOnly = receiptsOnly;
+      _folder = null;
       _visibleCount = 60;
       // A seleção não pode incluir itens ocultos pelo novo filtro.
       _selected.clear();
@@ -391,6 +417,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final filtered = _loading ? <IndexedFile>[] : _filteredFiles;
     final visible = filtered.take(_visibleCount).toList();
+    final folders = _largestFolders();
+    final headerCount = folders.isEmpty ? 0 : 1;
     return Scaffold(
       appBar: AppBar(
         title: Text(_title),
@@ -422,10 +450,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ? _buildEmpty()
                       : ListView.separated(
                           controller: _scrollController,
-                          itemCount: visible.length + 1,
+                          itemCount: headerCount + visible.length + 1,
                           separatorBuilder: (context, index) =>
                               const Divider(indent: 84),
-                          itemBuilder: (context, index) {
+                          itemBuilder: (context, position) {
+                            final index = position - headerCount;
+                            if (index < 0) {
+                              return LargestFolders(
+                                folders: folders,
+                                selectedPath: _folder,
+                                onSelected: _selectFolder,
+                              );
+                            }
                             if (index == visible.length) {
                               return _buildListFooter(
                                 shown: visible.length,
@@ -573,7 +609,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return Semantics(
       selected: selected,
       label: '${file.displayName ?? 'Sem nome'}, '
-          '${_formatBytes(file.sizeBytes ?? 0)}, '
+          '${formatStorageSize(file.sizeBytes ?? 0)}, '
           '${info.date == null ? 'sem data' : _formatDate(info.date!)}',
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -609,7 +645,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${_formatBytes(file.sizeBytes ?? 0)} · '
+                        '${formatStorageSize(file.sizeBytes ?? 0)} · '
                         '${_typeLabel(category)}'
                         '${file.sourceKind != null ? ' · ${file.sourceKind}' : ''}',
                         style: Theme.of(context).textTheme.bodySmall,
@@ -694,7 +730,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    _formatBytes(_selectedBytes),
+                    formatStorageSize(_selectedBytes),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],

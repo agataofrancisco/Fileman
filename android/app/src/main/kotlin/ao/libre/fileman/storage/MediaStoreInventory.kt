@@ -52,6 +52,7 @@ class MediaStoreInventory(
         val durationMs: Long?,
         val mediaKind: String,
         val sourceKind: String,
+        val volumeName: String?,
     )
 
     /**
@@ -254,6 +255,11 @@ class MediaStoreInventory(
                 } else {
                     -1
                 }
+                val volumeIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME)
+                } else {
+                    -1
+                }
                 val trashedIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
                 } else {
@@ -322,7 +328,8 @@ class MediaStoreInventory(
                             height = height,
                             durationMs = duration,
                             mediaKind = kind,
-                            sourceKind = if (isWhatsapp) "whatsapp_media" else "mediastore"
+                            sourceKind = if (isWhatsapp) "whatsapp_media" else "mediastore",
+                            volumeName = if (volumeIdx >= 0) cursor.getString(volumeIdx) else null
                         )
                     )
                     count++
@@ -350,6 +357,7 @@ class MediaStoreInventory(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             columns.add(MediaStore.MediaColumns.RELATIVE_PATH)
+            columns.add(MediaStore.MediaColumns.VOLUME_NAME)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             columns.add(MediaStore.MediaColumns.IS_TRASHED)

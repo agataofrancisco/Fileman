@@ -19,6 +19,15 @@ abstract class AppColors {
   static const Color warning = Color(0xFFB26A00);
   static const Color error = Color(0xFFB3261E);
 
+  // Categorias de consumo; todas com pelo menos 3:1 sobre o fundo.
+  static const Color categoryApps = Color(0xFF3F5E8C);
+  static const Color categoryVideos = Color(0xFF8A3B5C);
+  static const Color categoryPhotos = Color(0xFF2E7D4F);
+  static const Color categoryWhatsapp = Color(0xFFC4530F);
+  static const Color categoryDocuments = Color(0xFF8C6500);
+  static const Color categoryAudio = Color(0xFF6A4C93);
+  static const Color categoryOther = Color(0xFF6B6258);
+
   // Aliases mantidos para ecrãs anteriores.
   static const Color primary = orange;
   static const Color primaryContainer = orangeSoft;

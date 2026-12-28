@@ -156,6 +156,12 @@ class StorageBridge private constructor(
             "hasUsageAccess" -> {
                 result.success(appStats.hasUsageAccess())
             }
+            "getAppsTotalBytes" -> {
+                Thread {
+                    val bytes = appStats.getAppsTotalBytes()
+                    activity.runOnUiThread { result.success(bytes) }
+                }.start()
+            }
             "openUsageAccessSettings" -> {
                 appStats.openUsageAccessSettings()
                 result.success(null)
@@ -492,7 +498,8 @@ class StorageBridge private constructor(
             "height" to item.height,
             "durationMs" to item.durationMs,
             "mediaKind" to item.mediaKind,
-            "sourceKind" to item.sourceKind
+            "sourceKind" to item.sourceKind,
+            "volumeName" to item.volumeName
         )
     }
 

@@ -1,7 +1,6 @@
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/review_suggestion.dart';
-import 'package:livre/domain/entities/storage_volume.dart';
 
 /// Constrói os grupos explicáveis de **Para rever** a partir do índice local.
 ///
@@ -48,15 +47,10 @@ class ReviewSuggestionsService {
     suggestions.addAll(_screenshotSuggestions(files));
     suggestions.addAll(_verifiedDuplicateSuggestions(files));
 
-    final volumes = await repository.listVolumes();
-    final volume = _primaryVolume(volumes);
-
     return ReviewOverview(
       suggestions: suggestions,
       totalFiles: files.length,
       totalBytes: _bytesOf(files),
-      freeBytes: volume?.freeBytes ?? 0,
-      totalVolumeBytes: volume?.totalBytes ?? 0,
       whatsappCount: whatsapp.length,
       whatsappBytes: _bytesOf(whatsapp),
       publishedAt: repository.publishedAt,
@@ -195,16 +189,6 @@ class ReviewSuggestionsService {
         haystack.contains('captura') ||
         haystack.contains('ecrã') ||
         haystack.contains('ecra');
-  }
-
-  StorageVolume? _primaryVolume(List<StorageVolume> volumes) {
-    if (volumes.isEmpty) return null;
-    final mounted = volumes.where((volume) => volume.mounted).toList();
-    final candidates = mounted.isEmpty ? volumes : mounted;
-    candidates.sort(
-      (a, b) => (b.totalBytes ?? 0).compareTo(a.totalBytes ?? 0),
-    );
-    return candidates.first;
   }
 
   int _bytesOf(List<IndexedFile> files) =>

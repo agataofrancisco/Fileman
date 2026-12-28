@@ -94,36 +94,45 @@ void main() {
       mediaFile('camara', path: 'DCIM/Camera'),
     ]);
     await untilPhase(ReceiptScanPhase.done);
-    expect(ocr.read, ['doc.pdf', 'velha', 'nova']);
+    expect(ocr.read, ['doc.pdf']);
     expect(repository.receiptFor('nome')?.paymentDate, DateTime(2025, 3));
-    expect(repository.receiptFor('velha')?.paymentDate, DateTime(2025, 2, 14));
+    expect(repository.receiptFor('velha'), isNull);
     expect(repository.receiptFor('camara'), isNull);
-    expect((state().done, state().total), (3, 3));
-    expect(state().found, 4);
+    expect(state().photosLeft, 2);
+
+    // Só as fotos são lidas depois de pedir.
+    await container.read(receiptScanProvider.notifier).readPhotos();
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['doc.pdf', 'velha', 'nova']);
+    expect(repository.receiptFor('velha')?.paymentDate, DateTime(2025, 2, 14));
+    expect(state().photosLeft, 0);
   });
 
   test('o texto lido nunca é gravado', () async {
-    await repository.setFiles([mediaFile('a')]);
+    await repository.setFiles([mediaFile('a', kind: MediaKind.document, name: 'a.pdf')]);
     await untilPhase(ReceiptScanPhase.done);
-    await repository.flush();
-    final saved = File('${directory.path}/inventory.json').readAsStringSync();
+    await repository.flushReceipts();
+    final saved = File('${directory.path}/receipts.jsonl').readAsStringSync();
     expect(saved, contains('texto-de-comprovativo'));
     expect(saved, isNot(contains('MULTICAIXA')));
+    // inventory.json não recebe receitas
+    final inventory = File('${directory.path}/inventory.json').readAsStringSync();
+    expect(inventory, isNot(contains('texto-de-comprovativo')));
   });
 
   test('não volta a ler o que já foi lido', () async {
     ocr.answer = (_) => const OcrResult(success: true, text: 'outra coisa');
-    await repository.setFiles([mediaFile('a')]);
+    await repository.setFiles([mediaFile('a', kind: MediaKind.document, name: 'a.pdf')]);
     await untilPhase(ReceiptScanPhase.done);
     expect(repository.receiptFor('a')?.isReceipt, isFalse);
     await container.read(receiptScanProvider.notifier).resume();
-    expect(ocr.read, ['a']);
+    expect(ocr.read, ['a.pdf']);
   });
 
   test('pára em segundo plano e retoma nos que faltam', () async {
     await repository.setFiles([
-      mediaFile('a', date: DateTime(2020)),
-      mediaFile('b', date: DateTime(2021)),
+      mediaFile('a', date: DateTime(2020), kind: MediaKind.document, name: 'a.pdf'),
+      mediaFile('b', date: DateTime(2021), kind: MediaKind.document, name: 'b.pdf'),
     ]);
     ocr.gate = Completer();
     state();
@@ -137,7 +146,7 @@ void main() {
     }
     ocr.gate!.complete();
     await untilPhase(ReceiptScanPhase.paused);
-    expect(ocr.read, ['a']);
+    expect(ocr.read, ['a.pdf']);
     for (final next in [
       AppLifecycleState.hidden,
       AppLifecycleState.inactive,
@@ -146,12 +155,12 @@ void main() {
       binding.handleAppLifecycleStateChanged(next);
     }
     await untilPhase(ReceiptScanPhase.done);
-    expect(ocr.read, ['a', 'b']);
+    expect(ocr.read, ['a.pdf', 'b.pdf']);
     expect((state().done, state().total), (2, 2));
   });
 
   test('espera pelo fim da análise', () async {
-    await repository.setFiles([mediaFile('a')]);
+    await repository.setFiles([mediaFile('a', kind: MediaKind.document, name: 'a.pdf')]);
     container.listen(scanStatusProvider, (_, _) {});
     final status = container.read(scanStatusProvider.notifier) as _FakeStatus
       ..emit(ScannerStatus.scanning);
@@ -160,7 +169,7 @@ void main() {
     expect(ocr.read, isEmpty);
     status.emit(ScannerStatus.completed);
     await untilPhase(ReceiptScanPhase.done);
-    expect(ocr.read, ['a']);
+    expect(ocr.read, ['a.pdf']);
   });
 
   test('um ficheiro ilegível não pára os outros', () async {
@@ -171,6 +180,7 @@ void main() {
       mediaFile('a', date: DateTime(2020)),
       mediaFile('b', date: DateTime(2021)),
     ]);
+    await container.read(receiptScanProvider.notifier).readPhotos();
     await untilPhase(ReceiptScanPhase.done);
     expect(state().unread, 1);
     expect(repository.receiptFor('a'), isNull);
@@ -183,6 +193,7 @@ void main() {
       for (var i = 0; i < 30; i++)
         mediaFile('f$i', date: DateTime(2020, 1, i + 1)),
     ]);
+    await container.read(receiptScanProvider.notifier).readPhotos();
     await untilPhase(ReceiptScanPhase.error);
     expect(ocr.read, hasLength(10));
     ocr.answer = (_) => const OcrResult(success: true, text: _text);
@@ -201,7 +212,7 @@ void main() {
   });
 
   test('corrigir a data durante a leitura prevalece', () async {
-    await repository.setFiles([mediaFile('a')]);
+    await repository.setFiles([mediaFile('a', kind: MediaKind.document, name: 'a.pdf')]);
     ocr.gate = Completer();
     state();
     await until(() => ocr.read.isNotEmpty);
@@ -221,15 +232,91 @@ void main() {
   });
 
   test('ficheiros de uma análise nova entram logo a seguir', () async {
-    await repository.setFiles([mediaFile('a')]);
+    await repository.setFiles([mediaFile('a', kind: MediaKind.document, name: 'a.pdf')]);
     ocr.gate = Completer();
     state();
     await until(() => ocr.read.isNotEmpty);
-    await repository.setFiles([mediaFile('a'), mediaFile('b')]);
+    await repository.setFiles([
+      mediaFile('a', kind: MediaKind.document, name: 'a.pdf'),
+      mediaFile('b', kind: MediaKind.document, name: 'b.pdf'),
+    ]);
     await container.read(receiptScanProvider.notifier).resume();
     ocr.gate!.complete();
     await until(() => ocr.read.length == 2);
     await untilPhase(ReceiptScanPhase.done);
-    expect(ocr.read, ['a', 'b']);
+    expect(ocr.read, ['a.pdf', 'b.pdf']);
+  });
+
+  test('só lê PDF sem pedir as fotos', () async {
+    await repository.setFiles([
+      mediaFile('doc', kind: MediaKind.document, name: 'a.pdf'),
+      mediaFile('foto', date: DateTime(2020)),
+    ]);
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['doc.pdf']);
+    expect(repository.receiptFor('foto'), isNull);
+    expect(state().photosLeft, 1);
+    expect(state().isReadingPhotos, isFalse);
+  });
+
+  test('lê fotos só depois de readPhotos()', () async {
+    await repository.setFiles([
+      mediaFile('doc', kind: MediaKind.document, name: 'a.pdf'),
+      mediaFile('foto', date: DateTime(2020)),
+    ]);
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['doc.pdf']);
+    expect(repository.receiptFor('foto'), isNull);
+    expect(state().photosLeft, 1);
+
+    await container.read(receiptScanProvider.notifier).readPhotos();
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['doc.pdf', 'foto']);
+    expect(repository.receiptFor('foto')?.isReceipt, isTrue);
+    expect(state().photosLeft, 0);
+    expect(state().isReadingPhotos, isFalse);
+  });
+
+  test('stopPhotos pára após a foto em curso', () async {
+    ocr.gate = Completer();
+    await repository.setFiles([
+      mediaFile('foto1', date: DateTime(2020)),
+      mediaFile('foto2', date: DateTime(2021)),
+    ]);
+    state();
+    await untilPhase(ReceiptScanPhase.done);
+    expect(state().photosLeft, 2);
+
+    unawaited(container.read(receiptScanProvider.notifier).readPhotos());
+    await until(() => ocr.read.isNotEmpty);
+    container.read(receiptScanProvider.notifier).stopPhotos();
+    ocr.gate!.complete();
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['foto1']);
+    expect(state().photosLeft, 1);
+    expect(state().isReadingPhotos, isFalse);
+  });
+
+  test('não retoma fotos ao recriar o controlador', () async {
+    await repository.setFiles([
+      mediaFile('foto', date: DateTime(2020)),
+    ]);
+    await container.read(receiptScanProvider.notifier).readPhotos();
+    await untilPhase(ReceiptScanPhase.done);
+    expect(ocr.read, ['foto']);
+
+    // Novo controlo: não retoma as fotos automaticamente.
+    container.dispose();
+    final second = ProviderContainer(
+      overrides: [
+        inventoryRepositoryProvider.overrideWithValue(repository),
+        ocrServiceProvider.overrideWithValue(ocr),
+        scanStatusProvider.overrideWith(_FakeStatus.new),
+      ],
+    );
+    final secondState = second.read(receiptScanProvider);
+    expect(secondState.photosLeft, 0);
+    expect(secondState.isReadingPhotos, isFalse);
+    second.dispose();
   });
 }

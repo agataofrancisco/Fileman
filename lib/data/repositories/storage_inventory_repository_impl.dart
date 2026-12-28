@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:livre/data/repositories/receipt_store.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/receipt_record.dart';
 import 'package:livre/domain/entities/storage_source.dart';
@@ -16,6 +17,9 @@ import 'package:livre/domain/repositories/storage_inventory_repository.dart';
 /// escreve numa área de preparação ([beginScan]/[stageFiles]) e só substitui a
 /// versão publicada quando termina com sucesso ([publishScan]). Cancelar,
 /// falhar ou fechar a app a meio conserva a análise anterior.
+///
+/// Os comprovativos já não são gravados em `inventory.json`. Têm o seu próprio
+/// ficheiro (`receipts.jsonl`) gerido por [ReceiptStore].
 class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   /// Instância partilhada pela app durante a sessão.
   static final StorageInventoryRepositoryImpl shared =
@@ -28,6 +32,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   final Map<String, IndexedFile> _published = {};
   final Map<String, IndexedFile> _staged = {};
   final Map<String, ReceiptRecord> _receipts = {};
+  final Set<String> _pendingReceipts = {};
 
   DateTime? _publishedAt;
   DateTime? _stagingStartedAt;
@@ -37,6 +42,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void> _writeFuture = Future.value();
   Timer? _persistTimer;
   File? _indexFile;
+  File? _receiptsFile;
+  ReceiptStore? _receiptStore;
   final Directory? _storageDirectoryOverride;
 
   StorageInventoryRepositoryImpl({Directory? storageDirectory})
@@ -51,7 +58,15 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
       _indexFile = File(
         '${directory.path}${Platform.pathSeparator}inventory.json',
       );
-      if (!await _indexFile!.exists()) return;
+      _receiptsFile = File(
+        '${directory.path}${Platform.pathSeparator}receipts.jsonl',
+      );
+      _receiptStore = ReceiptStore(_receiptsFile!);
+
+      if (!await _indexFile!.exists()) {
+        // Não há inventário: não há nada para migrar nem carregar.
+        return;
+      }
       final decoded =
           jsonDecode(await _indexFile!.readAsString()) as Map<String, dynamic>;
 
@@ -94,13 +109,33 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
         _published[file.id] = file;
       }
 
+      // Migração: receitas antigas vindas do inventário passam para o ficheiro
+      // próprio. Só acontece se receipts.jsonl ainda não existir.
+      final legacyReceipts = <String, ReceiptRecord>{};
       for (final raw in (decoded['receipts'] as List? ?? const [])) {
         final record = ReceiptRecord.fromJson(raw as Map<String, dynamic>);
-        if (record.fileId.isNotEmpty) _receipts[record.fileId] = record;
+        if (record.fileId.isNotEmpty) legacyReceipts[record.fileId] = record;
+      }
+
+      if (!(await _receiptsFile!.exists()) && legacyReceipts.isNotEmpty) {
+        // Escreve num temporário e substitui; só depois remove do inventário.
+        await _receiptStore!.rewrite(legacyReceipts.values);
+        _receipts.addAll(legacyReceipts);
+        final updated = Map<String, dynamic>.from(decoded);
+        updated.remove('receipts');
+        final temporary = File('${_indexFile!.path}.tmp');
+        await temporary.writeAsString(jsonEncode(updated), flush: true);
+        await temporary.rename(_indexFile!.path);
+      } else {
+        // Carrega as receitas do ficheiro próprio.
+        final loaded = await _receiptStore!.load();
+        if (loaded != null) _receipts.addAll(loaded);
       }
     } on MissingPluginException {
       // Permite abrir o dashboard em testes sem plugin de sistema de ficheiros.
       _indexFile = null;
+      _receiptsFile = null;
+      _receiptStore = null;
     } catch (_) {
       // Uma base antiga/corrompida não bloqueia a abertura da app. A versão
       // anterior, se existir, continua intacta no ficheiro.
@@ -210,7 +245,6 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
           )
           .toList(),
       'files': _published.values.map(_fileToJson).toList(),
-      'receipts': _receipts.values.map((r) => r.toJson()).toList(),
     };
     final temporary = File('${file.path}.tmp');
     await temporary.writeAsString(jsonEncode(payload), flush: true);
@@ -472,15 +506,32 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     _schedulePersist();
   }
 
+  /// Acrescenta os registos pendentes ao ficheiro próprio (`receipts.jsonl`).
+  /// Um registo só deixa de estar pendente depois de escrito.
+  Future<void> flushReceipts() async {
+    await _ensureLoaded();
+    if (_receiptStore == null || _pendingReceipts.isEmpty) return;
+    final paraGravar = _pendingReceipts
+        .map((id) => _receipts[id])
+        .nonNulls
+        .toList();
+    await _receiptStore!.append(paraGravar);
+    _pendingReceipts.clear();
+  }
+
   Future<void> removeFiles(Iterable<String> ids) async {
     await _ensureLoaded();
     for (final id in ids) {
       _published.remove(id);
       _staged.remove(id);
-      // Outro ficheiro pode vir a ocupar o mesmo caminho.
       _receipts.remove(id);
+      _pendingReceipts.remove(id);
     }
     await flush();
+    // Reescreve o ficheiro próprio sem os registos apagados.
+    if (_receiptStore != null) {
+      await _receiptStore!.rewrite(_receipts.values);
+    }
   }
 
   // ----- Comprovativos e correções de data -----
@@ -494,16 +545,17 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     return record?.paymentDate;
   }
 
-  /// Com `persist: false`, quem grava muitos seguidos chama [flush] no fim.
-  Future<void> saveReceipt(ReceiptRecord record, {bool persist = true}) async {
+  /// Guarda o registo em memória e o marca como pendente de escrita.
+  /// Nunca escreve `inventory.json`.
+  Future<void> saveReceipt(ReceiptRecord record) async {
     await _ensureLoaded();
     if (record.fileId.isEmpty) return;
     _receipts[record.fileId] = record;
-    if (persist) _schedulePersist();
+    _pendingReceipts.add(record.fileId);
   }
 
   /// Guarda a data de pagamento indicada pela pessoa, sem tocar no documento.
-  /// Quem a indica confirma que é um comprovativo.
+  /// Quem a indica confirma que é um comprovativo. Marca como pendente.
   Future<void> setPaymentDate(String fileId, DateTime date) async {
     await _ensureLoaded();
     final current = _receipts[fileId];
@@ -524,7 +576,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
             dateCorrectedByUser: true,
             updatedAt: DateTime.now(),
           );
-    _schedulePersist();
+    _pendingReceipts.add(fileId);
   }
 
   // ----- Identidade e autorização -----

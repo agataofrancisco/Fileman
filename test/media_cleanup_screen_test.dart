@@ -51,10 +51,16 @@ class _FakeReceiptScan extends ReceiptScanController {
   _FakeReceiptScan(this.value);
   final ReceiptScanState value;
   static int retries = 0;
+  static int readPhotosCalls = 0;
+  static int stopPhotosCalls = 0;
   @override
   ReceiptScanState build() => value;
   @override
   Future<void> retry() async => retries++;
+  @override
+  Future<void> readPhotos() async => readPhotosCalls++;
+  @override
+  void stopPhotos() => stopPhotosCalls++;
 }
 
 class _FakeStatus extends ScanStatusNotifier {
@@ -90,6 +96,8 @@ void main() {
   setUp(() {
     opened = [];
     _FakeReceiptScan.retries = 0;
+    _FakeReceiptScan.readPhotosCalls = 0;
+    _FakeReceiptScan.stopPhotosCalls = 0;
   });
 
   Future<void> pump(
@@ -572,5 +580,60 @@ void main() {
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
+  });
+
+  testWidgets('mostra botão Procurar nas fotos quando há fotos por ler', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      scope: CleanupScope.allReceipts,
+      scan: const ReceiptScanState(photosLeft: 44000),
+    );
+    expect(
+      find.text('44000 fotos por ler. Pode demorar e gastar bateria.'),
+      findsOneWidget,
+    );
+    expect(find.text('Procurar nas fotos'), findsOneWidget);
+  });
+
+  testWidgets('tocar Procurar nas fotos chama readPhotos', (tester) async {
+    await pump(
+      tester,
+      scope: CleanupScope.allReceipts,
+      scan: const ReceiptScanState(photosLeft: 3),
+    );
+    await tap(tester, 'Procurar nas fotos');
+    expect(_FakeReceiptScan.readPhotosCalls, 1);
+  });
+
+  testWidgets('mostra botão Parar quando a ler fotos', (tester) async {
+    await pump(
+      tester,
+      scope: CleanupScope.allReceipts,
+      scan: const ReceiptScanState(
+        photosLeft: 44000,
+        isReadingPhotos: true,
+        phase: ReceiptScanPhase.running,
+        done: 120,
+        total: 44000,
+      ),
+    );
+    expect(find.text('A reconhecer comprovativos: 120 de 44000'), findsOneWidget);
+    expect(find.text('Parar'), findsOneWidget);
+  });
+
+  testWidgets('tocar Parar chama stopPhotos', (tester) async {
+    await pump(
+      tester,
+      scope: CleanupScope.allReceipts,
+      scan: const ReceiptScanState(
+        photosLeft: 3,
+        isReadingPhotos: true,
+        phase: ReceiptScanPhase.running,
+      ),
+    );
+    await tap(tester, 'Parar');
+    expect(_FakeReceiptScan.stopPhotosCalls, 1);
   });
 }

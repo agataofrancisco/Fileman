@@ -49,13 +49,14 @@ type ClassifyResponse struct {
 	DeleteAuthorized bool     `json:"deleteAuthorized"`  // sempre false
 }
 
-// JevClassifyRequest envio para a API oficial TypeSafe/Jev (preenchido pelo gateway).
+// JevClassifyRequest envio para a API TypeSafe/Jev (preenchido pelo gateway).
+// É a lista de campos autorizados a sair: nada do pedido do cliente segue para o
+// fornecedor sem estar aqui.
 type JevClassifyRequest struct {
 	RequestID    string `json:"requestId"`
-	FileRef      string `json:"fileRef"`
 	Taxonomy     string `json:"taxonomyVersion"`
 	ConsentScope string `json:"consentScope"`
-	Metadata     string `json:"metadata"` // JSON string dos metadados mínimos
+	OCRText      string `json:"ocrText,omitempty"` // apenas com consentimento
 }
 
 // JevClassifyResponse resposta bruta da TypeSafe/Jev (mapeada pelo gateway).

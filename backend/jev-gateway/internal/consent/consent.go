@@ -56,10 +56,7 @@ func (s *Store) Scope(sessionID string) string {
 	return ScopeNone
 }
 
-// Allowed indica se o escopo da sessão cobre o escopo exigido.
-func (s *Store) Allowed(sessionID, required string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	current := s.scopes[sessionID]
-	return scopeOrder[current] >= scopeOrder[required]
+// Covers indica se o escopo concedido cobre o escopo exigido.
+func Covers(granted, required string) bool {
+	return scopeOrder[granted] >= scopeOrder[required]
 }

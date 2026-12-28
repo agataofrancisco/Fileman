@@ -32,14 +32,24 @@ class ClassificationScreen extends StatefulWidget {
   /// metadados da classificação ficam guardados no índice.
   final String? fileId;
 
-  const ClassificationScreen({super.key, this.initialUri, this.fileId});
+  /// Serviços substituíveis em testes; por omissão usam-se os partilhados.
+  final JevService? jevService;
+  final OcrService? ocrService;
+
+  const ClassificationScreen({
+    super.key,
+    this.initialUri,
+    this.fileId,
+    this.jevService,
+    this.ocrService,
+  });
 
   @override
   State<ClassificationScreen> createState() => _ClassificationScreenState();
 }
 
 class _ClassificationScreenState extends State<ClassificationScreen> {
-  final _ocrService = OcrService.shared;
+  late final _ocrService = widget.ocrService ?? OcrService.shared;
   final _repository = StorageInventoryRepositoryImpl.shared;
   final _uriController = TextEditingController();
 
@@ -50,9 +60,8 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   bool _jevInFlight = false;
   String? _error;
   String? _info;
-  final _jevService = jevService;
+  late final _jevService = widget.jevService ?? jevService;
   JevClassifyResponse? _jevResult;
-  JevConsentScope _jevConsentScope = JevConsentScope.none;
 
   @override
   void initState() {
@@ -153,14 +162,12 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   }
 
   Future<void> _toggleJevEnabled(bool value) async {
-    await _jevService.setEnabled(value);
-    if (!value || !mounted) return;
+    // O serviço muda de estado antes de contactar o gateway: o ecrã não espera.
+    final pending = _jevService.setEnabled(value);
     setState(() {
-      if (!value) {
-        _jevResult = null;
-        _jevConsentScope = JevConsentScope.none;
-      }
+      if (!value) _jevResult = null;
     });
+    await pending;
   }
 
   Future<void> _classifyJev() async {
@@ -168,18 +175,13 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
       setState(() => _error = 'Extraia o texto antes de classificar via Jev.');
       return;
     }
-    await _jevService.grantConsent(JevConsentScope.ocr);
-    if (!mounted) return;
     setState(() {
-      _jevConsentScope = JevConsentScope.ocr;
       _jevInFlight = true;
       _error = null;
     });
     try {
       final result = await _jevService.classifyDocument(
-        fileRef: _uriController.text.trim().isEmpty
-            ? 'ocr-local'
-            : _uriController.text.trim(),
+        fileRef: 'ocr-local', // o URI nunca sai do dispositivo
         mime: 'image/jpeg',
         sizeBytes: 0,
         modifiedAt: null,
@@ -433,6 +435,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   }
 
   Widget _buildJevSection() {
+    final canSendText = _jevService.consentScope.covers(JevConsentScope.ocr);
     return Card(
       margin: const EdgeInsets.only(top: 16),
       color: AppColors.surface,
@@ -490,7 +493,9 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: _jevInFlight || _extractedText.isEmpty ? null : _classifyJev,
+                  onPressed: _jevInFlight || _extractedText.isEmpty || !canSendText
+                      ? null
+                      : _classifyJev,
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text('Classificar via Jev/TypeSafe'),
                   style: ElevatedButton.styleFrom(
@@ -499,6 +504,13 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
                   ),
                 ),
               ),
+              if (!canSendText) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'Escolha «Texto OCR» para permitir o envio do texto.',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
+              ],
               if (_jevResult != null) _buildJevResult(),
             ] else
               const Text(
@@ -581,7 +593,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   }
 
   Widget _consentChip(String label, JevConsentScope scope) {
-    final selected = _jevConsentScope == scope;
+    final selected = _jevService.consentScope == scope;
     return FilterChip(
       label: Text(label),
       selected: selected,
@@ -590,9 +602,20 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
   }
 
   Future<void> _selectConsent(JevConsentScope scope) async {
-    await _jevService.grantConsent(scope);
+    if (scope == JevConsentScope.none) {
+      final pending = _jevService.revokeConsent();
+      setState(() => _error = null);
+      await pending;
+      return;
+    }
+    String? error;
+    try {
+      await _jevService.grantConsent(scope);
+    } catch (_) {
+      error = 'Não foi possível registar o consentimento.';
+    }
     if (!mounted) return;
-    setState(() => _jevConsentScope = scope);
+    setState(() => _error = error);
   }
 
   Widget _buildJevResult() {

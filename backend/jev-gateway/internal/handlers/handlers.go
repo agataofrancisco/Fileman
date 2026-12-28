@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"ao.libre.fileman/backend/jev-gateway/internal/auth"
 	"ao.libre.fileman/backend/jev-gateway/internal/consent"
 	"ao.libre.fileman/backend/jev-gateway/internal/models"
@@ -194,11 +196,13 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Consentimento explícito necessário para enviar ao fornecedor comercial.
-	if req.SendImage && !s.consentStore.Allowed(sessionID, consent.ScopeImage) {
+	// O escopo é lido uma só vez: o verificado é o declarado ao fornecedor.
+	scope := s.consentStore.Scope(sessionID)
+	if req.SendImage && !consent.Covers(scope, consent.ScopeImage) {
 		http.Error(w, "consentimento necessario para enviar imagem", http.StatusForbidden)
 		return
 	}
-	if req.OCRText != "" && !s.consentStore.Allowed(sessionID, consent.ScopeOCR) {
+	if req.OCRText != "" && !consent.Covers(scope, consent.ScopeOCR) {
 		http.Error(w, "consentimento necessario para enviar texto OCR", http.StatusForbidden)
 		return
 	}
@@ -216,11 +220,10 @@ func (s *GatewayService) Classify(w http.ResponseWriter, r *http.Request) {
 	// Encaminhar para Jev/TypeSafe apenas com consentimento explícito.
 	// A chave da API nunca sai deste gateway.
 	jeVReq := models.JevClassifyRequest{
-		RequestID:    req.FileRef,
-		FileRef:      req.FileRef,
+		RequestID:    uuid.NewString(),
 		Taxonomy:     "1.0.0",
-		ConsentScope: "image_category",
-		Metadata:     string(body), // metadados mínimos apenas
+		ConsentScope: scope,
+		OCRText:      req.OCRText,
 	}
 
 	jeVBody, err := json.Marshal(jeVReq)

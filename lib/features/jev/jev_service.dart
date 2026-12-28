@@ -30,6 +30,9 @@ class JevService {
   /// Escopo de consentimento concedido.
   JevConsentScope consentScope = JevConsentScope.none;
 
+  /// Conta as escolhas de consentimento, para ignorar respostas atrasadas.
+  int _consentVersion = 0;
+
   /// Orçamento da sessão (obtido do gateway).
   JevBudget? _budget;
 
@@ -50,24 +53,34 @@ class JevService {
   /// Ativa/desativa a feature flag da classificação comercial.
   Future<void> setEnabled(bool enabled) async {
     jevEnabled = enabled;
-    if (!enabled) {
-      consentScope = JevConsentScope.none;
+    if (!enabled) await revokeConsent();
+  }
+
+  /// Concede consentimento para a sessão. Lança se o gateway não o registar,
+  /// salvo se entretanto houve outra escolha.
+  ///
+  /// Uma escolha posterior (revogar, desligar ou outro escopo) prevalece sobre
+  /// esta, mesmo que a resposta do gateway chegue depois.
+  Future<void> grantConsent(JevConsentScope scope) async {
+    final version = ++_consentVersion;
+    try {
+      await _ensureSessionReady();
+      if (version != _consentVersion) return;
+      await _client.grantConsent(sessionToken: _sessionToken!, scope: scope);
+      if (version == _consentVersion) consentScope = scope;
+    } catch (_) {
+      if (version == _consentVersion) rethrow;
     }
   }
 
-  /// Concede consentimento para a sessão.
-  Future<void> grantConsent(JevConsentScope scope) async {
-    await _ensureSessionReady();
-    await _client.grantConsent(sessionToken: _sessionToken!, scope: scope);
-    consentScope = scope;
-  }
-
-  /// Revoga o consentimento.
+  /// Revoga o consentimento, com efeito local antes de qualquer pedido.
   Future<void> revokeConsent() async {
+    _consentVersion++;
     consentScope = JevConsentScope.none;
+    final token = _sessionToken;
+    if (token == null) return;
     try {
-      await _ensureSessionReady();
-      await _client.grantConsent(sessionToken: _sessionToken!, scope: JevConsentScope.none);
+      await _client.grantConsent(sessionToken: token, scope: JevConsentScope.none);
     } catch (_) {
       // Consentimento revogado localmente mesmo se o gateway falhar.
     }

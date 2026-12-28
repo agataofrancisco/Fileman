@@ -78,4 +78,32 @@ void main() {
     expect(info.date, isNull);
     expect(info.origin, FileDateOrigin.unknown);
   });
+
+  group('data no nome do WhatsApp', () {
+    FileDateInfo dateOf(String name, {DateTime? payment}) => effectiveFileDate(
+      _file(id: 'w', displayName: name, capturedAt: DateTime(2026, 5)),
+      paymentDate: payment,
+    );
+
+    test('vale mais do que a data do sistema', () {
+      for (final prefix in ['IMG', 'VID', 'AUD', 'PTT', 'DOC']) {
+        final info = dateOf('$prefix-20240315-WA0001.jpg');
+        expect(info.date, DateTime(2024, 3, 15));
+        expect(info.origin, FileDateOrigin.fileName);
+      }
+    });
+
+    test('a data do pagamento continua a mandar', () {
+      final info = dateOf(
+        'IMG-20240315-WA0001.jpg',
+        payment: DateTime(2023, 1, 2),
+      );
+      expect(info.date, DateTime(2023, 1, 2));
+    });
+
+    test('uma data impossível ou outro formato usa a data seguinte', () {
+      expect(dateOf('IMG-20241345-WA0001.jpg').date, DateTime(2026, 5));
+      expect(dateOf('IMG_20240315_101500.jpg').date, DateTime(2026, 5));
+    });
+  });
 }

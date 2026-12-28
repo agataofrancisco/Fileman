@@ -10,11 +10,16 @@ class OcrResult {
   final List<String> blocks;
   final String? error;
 
+  /// A falha é deste ficheiro (protegido, danificado, inacessível) e não do
+  /// leitor de texto.
+  final bool isFileUnreadable;
+
   const OcrResult({
     required this.success,
     this.text = '',
     this.blocks = const [],
     this.error,
+    this.isFileUnreadable = false,
   });
 
   bool get hasText => text.isNotEmpty;
@@ -37,15 +42,20 @@ class OcrService {
 
   final _textRecognizer = GoogleMlKit.vision.textRecognizer();
 
-  /// Reconhece texto a partir de um URI de conteúdo (ex.: MediaStore).
-  Future<OcrResult> recognizeTextFromUri(String contentUri) async {
+  /// Reconhece texto a partir de um URI. De um PDF lê só a primeira página.
+  Future<OcrResult> recognizeTextFromUri(
+    String contentUri, {
+    bool isPdf = false,
+  }) async {
     if (contentUri.isEmpty) {
       return const OcrResult(success: false, error: 'URI de conteúdo vazia');
     }
 
     String? tempPath;
     try {
-      tempPath = await StorageService.copyUriToTempFile(contentUri);
+      tempPath = isPdf
+          ? await StorageService.renderPdfPageToTempFile(contentUri)
+          : await StorageService.copyUriToTempFile(contentUri);
       if (tempPath == null) {
         return const OcrResult(
           success: false,
@@ -65,6 +75,12 @@ class OcrService {
         success: true,
         text: recognised.text,
         blocks: recognised.blocks.map((block) => block.text).toList(),
+      );
+    } on StorageException catch (e) {
+      return OcrResult(
+        success: false,
+        error: e.message,
+        isFileUnreadable: true,
       );
     } on Exception catch (e) {
       return OcrResult(success: false, error: e.toString());

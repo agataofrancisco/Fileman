@@ -7,6 +7,7 @@ import 'package:livre/domain/entities/review_suggestion.dart';
 import 'package:livre/domain/entities/storage_overview.dart';
 import 'package:livre/features/home/home_controller.dart';
 import 'package:livre/features/home/home_screen.dart';
+import 'package:livre/features/scanner/scan_status_provider.dart';
 import 'package:livre/features/scanner/scanner_service.dart';
 
 import 'support/fake_storage_channel.dart';
@@ -72,12 +73,13 @@ HomeState _state({
   bool needsUsageAccess = false,
   bool isMeasuringApps = false,
   bool isPartial = false,
+  bool hasOldReceipts = false,
 }) => HomeState(
   space: space,
   usage: usage,
   overview: ReviewOverview(
-    suggestions: const [
-      ReviewSuggestion(
+    suggestions: [
+      const ReviewSuggestion(
         id: 'whatsapp',
         kind: SuggestionKind.whatsapp,
         title: 'WhatsApp',
@@ -85,7 +87,16 @@ HomeState _state({
         count: 3410,
         bytes: 22 * gb,
       ),
-      ReviewSuggestion(
+      if (hasOldReceipts)
+        const ReviewSuggestion(
+          id: 'receipts',
+          kind: SuggestionKind.receipts,
+          title: 'Comprovativos com mais de 6 meses',
+          reason: 'Do mais velho para o mais novo',
+          count: 84,
+          bytes: 12000000,
+        ),
+      const ReviewSuggestion(
         id: 'large_videos',
         kind: SuggestionKind.largeVideos,
         title: 'Vídeos grandes',
@@ -135,6 +146,7 @@ void main() {
         for (final path in [
           '/library',
           '/whatsapp',
+          '/receipts',
           '/apps',
           '/settings',
           '/permissions',
@@ -465,6 +477,14 @@ void main() {
     await tester.tap(find.text('Rever'));
     await tester.pumpAndSettle();
     expect(opened.last.$1, '/library');
+  });
+
+  testWidgets('os comprovativos antigos abrem o ecrã próprio', (tester) async {
+    await pumpHome(tester, result: AsyncData(_state(hasOldReceipts: true)));
+    expect(find.text('Comprovativos com mais de 6 meses'), findsOneWidget);
+    await tester.tap(find.text('Rever').first);
+    await tester.pumpAndSettle();
+    expect(opened.last.$1, '/receipts');
   });
 
   testWidgets('o TalkBack anuncia nome, tamanho e acção num só elemento', (

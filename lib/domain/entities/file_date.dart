@@ -5,11 +5,13 @@ import 'indexed_file.dart';
 /// A interface mostra sempre a origem para que a antiguidade não seja
 /// apresentada como um facto absoluto quando o sistema só fornece uma data
 /// aproximada.
-enum FileDateOrigin { captured, modified, added, payment, unknown }
+enum FileDateOrigin { fileName, captured, modified, added, payment, unknown }
 
 extension FileDateOriginLabel on FileDateOrigin {
   String get label {
     switch (this) {
+      case FileDateOrigin.fileName:
+        return 'data no nome do ficheiro';
       case FileDateOrigin.captured:
         return 'data da captura';
       case FileDateOrigin.modified:
@@ -25,6 +27,8 @@ extension FileDateOriginLabel on FileDateOrigin {
 
   String get shortLabel {
     switch (this) {
+      case FileDateOrigin.fileName:
+        return 'Nome do ficheiro';
       case FileDateOrigin.captured:
         return 'Captura';
       case FileDateOrigin.modified:
@@ -54,7 +58,24 @@ class FileDateInfo {
   );
 }
 
+final _whatsappName = RegExp(
+  r'^(?:IMG|VID|AUD|PTT|DOC)-(\d{8})-WA\d+',
+  caseSensitive: false,
+);
+
+/// Lê `AAAAMMDD`; devolve `null` se a data não existir.
+DateTime? parseCompactDate(String digits) {
+  final year = int.parse(digits.substring(0, 4));
+  final month = int.parse(digits.substring(4, 6));
+  final day = int.parse(digits.substring(6, 8));
+  final date = DateTime(year, month, day);
+  return year >= 2000 && date.month == month && date.day == day ? date : null;
+}
+
 /// Escolhe a data a usar para antiguidade.
+///
+/// O nome dado pelo WhatsApp vale mais do que as datas do sistema, que mudam ao
+/// restaurar as mensagens noutro telefone.
 ///
 /// Para média, a captura é a melhor aproximação do momento em que o conteúdo
 /// foi criado; depois a modificação e, por último, a adição ao dispositivo.
@@ -67,6 +88,12 @@ FileDateInfo effectiveFileDate(
 }) {
   if (paymentDate != null) {
     return FileDateInfo(date: paymentDate, origin: FileDateOrigin.payment);
+  }
+
+  final digits = _whatsappName.firstMatch(file.displayName ?? '')?.group(1);
+  final named = digits == null ? null : parseCompactDate(digits);
+  if (named != null) {
+    return FileDateInfo(date: named, origin: FileDateOrigin.fileName);
   }
 
   final ordered = <(DateTime?, FileDateOrigin)>[

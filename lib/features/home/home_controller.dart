@@ -7,6 +7,8 @@ import 'package:livre/domain/entities/review_suggestion.dart';
 import 'package:livre/domain/entities/storage_overview.dart';
 import 'package:livre/domain/entities/storage_source.dart';
 import 'package:livre/features/home/storage_overview_builder.dart';
+import 'package:livre/features/receipts/receipt_scan_controller.dart';
+import 'package:livre/features/scanner/scan_status_provider.dart';
 import 'package:livre/features/scanner/scanner_service.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
@@ -43,21 +45,6 @@ class HomeState {
   });
 }
 
-/// Estado da análise em curso, partilhado entre ecrãs.
-final scanStatusProvider = NotifierProvider<ScanStatusNotifier, ScannerStatus>(
-  ScanStatusNotifier.new,
-);
-
-class ScanStatusNotifier extends Notifier<ScannerStatus> {
-  @override
-  ScannerStatus build() {
-    final scanner = ref.watch(scannerServiceProvider);
-    final subscription = scanner.statusStream.listen((status) => state = status);
-    ref.onDispose(subscription.cancel);
-    return scanner.status;
-  }
-}
-
 final homeControllerProvider = AsyncNotifierProvider<HomeController, HomeState>(
   HomeController.new,
 );
@@ -76,6 +63,11 @@ class HomeController extends AsyncNotifier<HomeState> {
         unawaited(refresh());
       }
     });
+    // Comprovativos novos mudam a sugestão do Início.
+    ref.listen(
+      receiptScanProvider.select((scan) => scan.found),
+      (_, _) => unawaited(refresh()),
+    );
     return _loadLatest();
   }
 

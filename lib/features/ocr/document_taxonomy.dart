@@ -1,4 +1,5 @@
 import 'package:livre/domain/entities/classification.dart';
+import 'package:livre/features/receipts/receipt_recognizer.dart';
 
 enum DocumentCategory {
   invoice,
@@ -28,7 +29,7 @@ class DocumentClassification {
     this.subcategory,
     required this.confidence,
     this.reasonCodes = const [],
-    this.taxonomyVersion = 'local-rules-v1',
+    this.taxonomyVersion = localRulesVersion,
   });
 
   String get categoryLabel {
@@ -80,13 +81,24 @@ class DocumentClassification {
 
 /// Taxonomia de documentos baseada em regras determinísticas (palavras-chave).
 class DocumentTaxonomy {
-  static const String _version = 'local-rules-v1';
+  static const String _version = localRulesVersion;
 
   /// Classifica um texto extraído via OCR local.
   ///
   /// Regras em português de Angola (pt-AO) e inglês. Sem chamada à rede, sem
   /// modelo de linguagem, sem fornecedor comercial de IA.
   static DocumentClassification classify(String text) {
+    // Um comprovativo digital fala em "conta" e "banco": sem esta regra seria
+    // contado como extracto.
+    final receipt = matchReceiptText(text);
+    if (receipt != null) {
+      return DocumentClassification(
+        category: DocumentCategory.receipt,
+        confidence: 0.9,
+        reasonCodes: [receipt.reasonCode],
+      );
+    }
+
     final lowered = text.toLowerCase();
     final reasonCodes = <String>[];
 

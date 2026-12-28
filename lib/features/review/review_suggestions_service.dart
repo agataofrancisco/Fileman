@@ -1,6 +1,7 @@
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/review_suggestion.dart';
+import 'package:livre/features/cleanup/media_cleanup_builder.dart';
 
 /// Constrói os grupos explicáveis de **Para rever** a partir do índice local.
 ///
@@ -42,7 +43,7 @@ class ReviewSuggestionsService {
       ),
     ];
 
-    suggestions.addAll(await _receiptSuggestions(files, reference));
+    suggestions.addAll(_receiptSuggestions(files, reference));
     suggestions.addAll(_largeVideoSuggestions(files));
     suggestions.addAll(_screenshotSuggestions(files));
     suggestions.addAll(_verifiedDuplicateSuggestions(files));
@@ -57,35 +58,31 @@ class ReviewSuggestionsService {
     );
   }
 
-  Future<List<ReviewSuggestion>> _receiptSuggestions(
+  List<ReviewSuggestion> _receiptSuggestions(
     List<IndexedFile> files,
     DateTime now,
-  ) async {
-    final byId = {for (final file in files) file.id: file};
-    final eligibleByYear = <int, List<IndexedFile>>{};
-
-    for (final record in repository.receipts.values) {
-      if (!record.isReceipt || record.confidence < 0.6) continue;
-      final file = byId[record.fileId];
-      if (file == null || file.protected) continue;
-      if (!record.isEligible(now)) continue;
-      final year = record.paymentDate!.year;
-      eligibleByYear.putIfAbsent(year, () => []).add(file);
-    }
-
-    final years = eligibleByYear.keys.toList()..sort();
-    return years.map((year) {
-      final group = eligibleByYear[year]!;
-      return ReviewSuggestion(
-        id: 'receipts_$year',
+  ) {
+    final receipts = groupByType(
+      files,
+      repository.receipts,
+      CleanupScope.allReceipts,
+    )[CleanupType.receipts]!;
+    final old = [
+      for (final item in receipts)
+        if (item.date != null && !isRecent(item.date!, now)) item,
+    ];
+    if (old.isEmpty) return const [];
+    return [
+      ReviewSuggestion(
+        id: 'receipts',
         kind: SuggestionKind.receipts,
-        title: 'Comprovativos de $year',
-        reason: 'Pagamento reconhecido com mais de seis meses',
-        count: group.length,
-        bytes: _bytesOf(group),
-        fileIds: group.map((file) => file.id).toList(),
-      );
-    }).toList();
+        title: 'Comprovativos com mais de 6 meses',
+        reason: 'Do mais velho para o mais novo',
+        count: old.length,
+        bytes: bytesOf(old),
+        fileIds: [for (final item in old) item.file.id],
+      ),
+    ];
   }
 
   List<ReviewSuggestion> _largeVideoSuggestions(List<IndexedFile> files) {
@@ -118,7 +115,7 @@ class ReviewSuggestionsService {
           (file) =>
               !file.protected &&
               file.mediaKind == MediaKind.image &&
-              _looksLikeScreenshot(file),
+              looksLikeScreenshot(file),
         )
         .toList()
       ..sort((a, b) => (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0));
@@ -179,16 +176,6 @@ class ReviewSuggestionsService {
         fileIds: ids,
       ),
     ];
-  }
-
-  bool _looksLikeScreenshot(IndexedFile file) {
-    final haystack =
-        '${file.displayName ?? ''} ${file.relativePath ?? ''}'.toLowerCase();
-    return haystack.contains('screenshot') ||
-        haystack.contains('screencap') ||
-        haystack.contains('captura') ||
-        haystack.contains('ecrã') ||
-        haystack.contains('ecra');
   }
 
   int _bytesOf(List<IndexedFile> files) =>

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,7 +6,10 @@ import 'package:livre/app/theme/app_theme.dart';
 import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/file_date.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
+import 'package:livre/features/cleanup/cleanup_executor.dart';
 import 'package:livre/features/cleanup/cleanup_report_store.dart';
+import 'package:livre/features/cleanup/cleanup_sheet.dart';
+import 'package:livre/features/cleanup/media_cleanup_builder.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 import 'package:livre/widgets/media_thumbnail.dart';
 
@@ -79,9 +80,6 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
 
   int get _markedBytes =>
       _markedFiles.fold(0, (sum, file) => sum + (file.sizeBytes ?? 0));
-
-  bool get _allTrash => _markedFiles.isNotEmpty &&
-      _markedFiles.every((file) => !file.contentUri.startsWith('file:'));
 
   String _formatDate(DateTime? date) {
     if (date == null) return 'Sem data';
@@ -170,107 +168,52 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
 
   Future<void> _confirmSelection() async {
     if (_marked.isEmpty || _busy) return;
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => _SelectionSheet(
-        files: _markedFiles,
-        totalBytes: _markedBytes,
-        allTrash: _allTrash,
-        formatBytes: formatStorageSize,
-        onRemove: (id) {
-          _removeMarked(id);
-          Navigator.pop(context, false);
-        },
-        onConfirm: () => Navigator.pop(context, true),
-      ),
-    );
-    if (confirmed == true && mounted) {
-      await _executeRemoval();
+    setState(() => _busy = true);
+    try {
+      final outcome = await reviewAndRemove(
+        context,
+        executor: CleanupExecutor(repository: _repository),
+        items: [
+          for (final file in _markedFiles)
+            CleanupItem(
+              file: file,
+              date: effectiveFileDate(
+                file,
+                paymentDate: _repository.paymentDateFor(file.id),
+              ).date?.toLocal(),
+            ),
+        ],
+        type: null,
+        now: DateTime.now(),
+        source: _title,
+        onRemove: _removeMarked,
+      );
+      if (outcome != null) await _applyOutcome(outcome);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _executeRemoval() async {
-    final files = _markedFiles;
-    if (files.isEmpty) return;
-    setState(() => _busy = true);
-
-    final trash = files
-        .where((file) => !file.contentUri.startsWith('file:'))
-        .toList();
-    final permanent = files
-        .where((file) => file.contentUri.startsWith('file:'))
-        .toList();
-
-    final results = <CleanupItemResult>[];
-    try {
-      if (trash.isNotEmpty) {
-        results.addAll(await _trash(trash));
-      }
-      if (permanent.isNotEmpty) {
-        final raw = await StorageService.deleteSharedFiles(
-          permanent.map((file) => file.contentUri).toList(),
-        );
-        results.addAll(raw.map(CleanupItemResult.fromMap));
-      }
-    } catch (e) {
-      results.addAll(
-        files.map(
-          (file) => CleanupItemResult(
-            uri: file.contentUri,
-            success: false,
-            errorCode: 'EXCEPTION',
-            errorMessage: e.toString(),
-          ),
-        ),
-      );
+  /// Fica só com o que continua no telefone; o que falhou mantém a marca.
+  Future<void> _applyOutcome(CleanupOutcome outcome) async {
+    final left = <String>{};
+    for (final file in _files) {
+      if (await _repository.getFile(file.id) != null) left.add(file.id);
     }
-
-    if (!mounted) return;
-
-    final byUri = {for (final result in results) result.uri: result};
-    final succeededIds = <String>[];
-    final failed = <IndexedFile>[];
-    for (final file in files) {
-      if (byUri[file.contentUri]?.success == true) {
-        succeededIds.add(file.id);
-      } else {
-        failed.add(file);
-      }
-    }
-
-    if (succeededIds.isNotEmpty) {
-      await _repository.removeFiles(succeededIds);
-    }
-
-    CleanupReportStore.shared.recordOperation(
-      category: trash.isNotEmpty && permanent.isEmpty ? 'review' : 'mixed',
-      source: _title,
-      method: permanent.isEmpty ? 'trash' : 'delete',
-      itemCount: files.length,
-      selectedBytes: _markedBytes,
-      success: failed.isEmpty,
-      results: results,
-    );
-
     if (!mounted) return;
     setState(() {
-      _busy = false;
-      _files.removeWhere((file) => succeededIds.contains(file.id));
-      _marked.removeAll(succeededIds);
-      _kept.removeAll(succeededIds);
-      _history.removeWhere(
-        (decision) => succeededIds.contains(decision.fileId),
-      );
+      _files.removeWhere((file) => !left.contains(file.id));
+      _marked.retainAll(left);
+      _kept.retainAll(left);
+      _history.clear();
       _index = _index.clamp(0, _files.isEmpty ? 0 : _files.length - 1);
-      _finished = _files.isEmpty || _files.every(
+      _finished = _files.every(
         (file) => _marked.contains(file.id) || _kept.contains(file.id),
       );
     });
-
-    if (failed.isNotEmpty) {
+    if (outcome.failedCount > 0 && !outcome.isCancelled) {
       CleanupReportStore.shared.addAllPending(
-        failed.map(
+        _markedFiles.map(
           (file) => PendingCleanupItem(
             id: file.id,
             displayName: file.displayName ?? 'Sem nome',
@@ -283,151 +226,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
         ),
       );
     }
-
-    await _showResult(
-      total: files.length,
-      success: succeededIds.length,
-      failed: failed.length,
-      method: permanent.isEmpty ? 'trash' : 'delete',
-      hadFailures: failed.isNotEmpty,
-    );
-  }
-
-  Future<List<CleanupItemResult>> _trash(List<IndexedFile> files) async {
-    final uris = files.map((file) => file.contentUri).toList();
-    final launched = await StorageService.trashUris(uris);
-    if (launched['launched'] != true) {
-      return files
-          .map(
-            (file) => CleanupItemResult(
-              uri: file.contentUri,
-              success: false,
-              errorCode: 'DIALOG_NOT_LAUNCHED',
-              errorMessage: 'O sistema não abriu o diálogo de lixo.',
-            ),
-          )
-          .toList();
-    }
-
-    final completer = Completer<Map<String, dynamic>>();
-    late StreamSubscription<Map<String, dynamic>> subscription;
-    subscription = StorageService.trashResults.listen((event) {
-      if (!completer.isCompleted) completer.complete(event);
-    });
-    try {
-      final event = await completer.future.timeout(
-        const Duration(minutes: 3),
-        onTimeout: () => <String, dynamic>{'success': false, 'results': []},
-      );
-      final raw = (event['results'] as List?) ?? const [];
-      final results = raw
-          .map((entry) => CleanupItemResult.fromMap(entry as Map<String, dynamic>))
-          .toList();
-      if (results.isNotEmpty) return results;
-      return files
-          .map(
-            (file) => CleanupItemResult(
-              uri: file.contentUri,
-              success: event['success'] == true,
-              errorCode: event['success'] == true ? null : 'CANCELLED',
-              errorMessage:
-                  event['success'] == true ? null : 'Operação cancelada.',
-            ),
-          )
-          .toList();
-    } finally {
-      await subscription.cancel();
-    }
-  }
-
-  Future<void> _showResult({
-    required int total,
-    required int success,
-    required int failed,
-    required String method,
-    required bool hadFailures,
-  }) async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(hadFailures ? 'Operação parcial' : 'Operação concluída'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '$success de $total ${method == 'trash' ? 'itens enviados para a Reciclagem' : 'itens eliminados'}.',
-            ),
-            if (hadFailures) ...[
-              const SizedBox(height: 8),
-              Text(
-                '$failed item(ns) não foram removidos e continuam disponíveis para nova revisão.',
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
-            ],
-            if (method == 'trash') ...[
-              const SizedBox(height: 8),
-              const Text(
-                'Os ficheiros na Reciclagem podem continuar a ocupar espaço até serem eliminados definitivamente pelo sistema.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-            ],
-            const SizedBox(height: 8),
-            const Text(
-              'O tamanho apresentado é o selecionado; não é uma medição de espaço efetivamente libertado.',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
-          ],
-        ),
-        actions: [
-          if (hadFailures)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                setState(() {
-                  // As falhas continuam marcadas e voltam a estar disponíveis
-                  // para nova revisão dentro desta mesma lista.
-                  _finished = false;
-                  _index = 0;
-                });
-              },
-              child: const Text('Rever falhas'),
-            ),
-          if (method == 'trash')
-            TextButton(
-              onPressed: () async {
-                final opened = await StorageService.openTrash();
-                if (!context.mounted) return;
-                if (!opened) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'A Reciclagem não está disponível neste dispositivo.',
-                      ),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Ver Reciclagem'),
-            ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              context.push('/cleanup-report');
-            },
-            child: const Text('Ver relatório'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Concluir'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (_files.isEmpty) {
-      context.pop();
-    }
+    if (_files.isEmpty) context.pop();
   }
 
   @override
@@ -469,7 +268,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${_marked.length} marcados',
+                            '${_marked.length} ${_marked.length == 1 ? 'marcado' : 'marcados'}',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Text(
@@ -490,7 +289,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text('Rever seleção'),
+                          : const Text('Rever selecção'),
                     ),
                   ],
                 ),
@@ -694,7 +493,7 @@ class _ContextReviewScreenState extends State<ContextReviewScreen> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: _busy ? null : _confirmSelection,
-                  child: const Text('Rever seleção'),
+                  child: const Text('Rever selecção'),
                 ),
               ),
             if (_history.isNotEmpty) ...[
@@ -733,131 +532,4 @@ class _Decision {
     required this.index,
     required this.marked,
   });
-}
-
-class _SelectionSheet extends StatelessWidget {
-  final List<IndexedFile> files;
-  final int totalBytes;
-  final bool allTrash;
-  final String Function(int) formatBytes;
-  final void Function(String id) onRemove;
-  final VoidCallback onConfirm;
-
-  const _SelectionSheet({
-    required this.files,
-    required this.totalBytes,
-    required this.allTrash,
-    required this.formatBytes,
-    required this.onRemove,
-    required this.onConfirm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Rever seleção',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${files.length} itens · ${formatBytes(totalBytes)}',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Fechar',
-                  onPressed: () => Navigator.pop(context, false),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-          ),
-          const Divider(),
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: files.length,
-              separatorBuilder: (context, index) =>
-                  const Divider(indent: 76),
-              itemBuilder: (context, index) {
-                final file = files[index];
-                return ListTile(
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: MediaThumbnail(
-                      uri: file.contentUri,
-                      size: 46,
-                      fallbackIcon: Icons.insert_drive_file_outlined,
-                      fallbackColor: AppColors.textMuted,
-                    ),
-                  ),
-                  title: Text(
-                    file.displayName ?? 'Sem nome',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(formatBytes(file.sizeBytes ?? 0)),
-                  trailing: IconButton(
-                    tooltip: 'Retirar da seleção',
-                    onPressed: () => onRemove(file.id),
-                    icon: const Icon(Icons.remove_circle_outline),
-                  ),
-                );
-              },
-            ),
-          ),
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  allTrash
-                      ? 'Vai pedir ao sistema para mover os itens para a Reciclagem. Podem continuar a ocupar espaço até à eliminação definitiva.'
-                      : 'Existem ficheiros que só suportam eliminação permanente. Esta ação não pode ser desfeita.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'O tamanho apresentado é o selecionado, não o espaço efetivamente libertado.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: onConfirm,
-                    icon: Icon(
-                      allTrash ? Icons.restore_from_trash : Icons.delete_forever,
-                    ),
-                    label: Text(
-                      allTrash
-                          ? 'Mover para a Reciclagem'
-                          : 'Eliminar permanentemente',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

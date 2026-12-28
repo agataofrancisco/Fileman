@@ -1,3 +1,5 @@
+import 'package:livre/domain/entities/indexed_file.dart';
+
 /// Grupos de sugestões apresentados em **Para rever**.
 enum SuggestionKind {
   whatsapp,
@@ -57,6 +59,18 @@ class ReviewOverview {
     }
     return null;
   }
+}
+
+bool looksLikeScreenshot(IndexedFile file) {
+  final haystack = '${file.displayName ?? ''} ${file.relativePath ?? ''}'
+      .toLowerCase();
+  return const [
+    'screenshot',
+    'screencap',
+    'captura',
+    'ecrã',
+    'ecra',
+  ].any(haystack.contains);
 }
 
 bool isWhatsappFile({

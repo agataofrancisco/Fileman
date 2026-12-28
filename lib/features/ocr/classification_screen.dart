@@ -6,6 +6,7 @@ import 'package:livre/domain/entities/receipt_record.dart';
 import 'package:livre/features/ocr/document_taxonomy.dart';
 import 'package:livre/features/ocr/ocr_service.dart';
 import 'package:livre/features/ocr/payment_date_parser.dart';
+import 'package:livre/features/receipts/receipt_recognizer.dart';
 import 'package:livre/features/jev/jev_models.dart';
 import 'package:livre/features/jev/jev_service.dart';
 
@@ -90,7 +91,12 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
       _info = null;
     });
 
-    final result = await _ocrService.recognizeTextFromUri(uri);
+    final fileId = widget.fileId;
+    final file = fileId == null ? null : await _repository.getFile(fileId);
+    final result = await _ocrService.recognizeTextFromUri(
+      uri,
+      isPdf: file != null && isPdf(file),
+    );
     if (!mounted) return;
     setState(() => _ocrInFlight = false);
 

@@ -424,6 +424,35 @@ class StorageService {
     }
   }
 
+  /// Converte a primeira página de um PDF numa imagem temporária da cache.
+  static Future<String?> renderPdfPageToTempFile(String uri) async {
+    try {
+      return await _channel.invokeMethod<String>('renderPdfPageToTempFile', {
+        'uri': uri,
+      });
+    } on PlatformException catch (e) {
+      throw StorageException(e.message ?? 'Falha ao ler o PDF', e.code);
+    }
+  }
+
+  /// Diz como cada ficheiro pode ser removido: `{uri, kind, target}`, com
+  /// `kind` igual a `media`, `file`, `missing` ou `unsupported`.
+  static Future<List<Map<String, dynamic>>> resolveRemovalTargets(
+    List<String> uris,
+  ) async {
+    try {
+      final result = await _channel.invokeMethod('resolveRemovalTargets', {
+        'uris': uris,
+      });
+      return _toStringMapList(result);
+    } on PlatformException catch (e) {
+      throw StorageException(
+        e.message ?? 'Falha ao preparar a remoção',
+        e.code,
+      );
+    }
+  }
+
   /// Verifica se MANAGE_EXTERNAL_STORAGE está concedido.
   static Future<bool> isManageExternalStorageGranted() async {
     try {

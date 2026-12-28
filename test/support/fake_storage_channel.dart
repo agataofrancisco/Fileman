@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,6 +23,21 @@ class FakeStorageChannel {
   int? appsBytes;
   List<Map<String, Object>>? volumes;
   final List<String> calls = [];
+
+  /// Destino de remoção por URI; sem entrada, `content:` é média e `file:` não.
+  final Map<String, Map<String, Object?>> targets = {};
+
+  /// Pedidos de remoção, por ordem.
+  final List<(String, List<String>)> requests = [];
+
+  /// Respostas da pessoa ao diálogo do Android; por omissão, aceita.
+  final List<bool> dialogAnswers = [];
+  bool dialogLaunches = true;
+  bool dialogResponds = true;
+  Duration? dialogDelay;
+  Duration? resolveDelay;
+  final Set<String> deleteFails = {};
+  bool deleteThrows = false;
 
   /// Substitui a resposta de `getAppsTotalBytes`, para simular uma medição lenta.
   Future<Object?> Function()? onGetApps;
@@ -62,10 +79,68 @@ class FakeStorageChannel {
       case 'requestMediaPermissions' || 'openUsageAccessSettings':
         if (settingsFail) throw PlatformException(code: 'FALHA');
         return null;
+      case 'resolveRemovalTargets':
+        if (resolveDelay != null) await Future<void>.delayed(resolveDelay!);
+        return [
+          for (final uri in _urisOf(call))
+            {
+              'uri': uri,
+              ...targets[uri] ??
+                  (uri.startsWith('content://media/')
+                      ? {'kind': 'media', 'target': uri}
+                      : {'kind': 'file'}),
+            },
+        ];
+      case 'trashUris' || 'deleteUrisPermanently':
+        final uris = _urisOf(call);
+        requests.add((call.method, uris));
+        if (dialogLaunches && dialogResponds) {
+          final delay = dialogDelay;
+          if (delay == null) {
+            _answerDialog(uris);
+          } else {
+            Timer(delay, () => _answerDialog(uris));
+          }
+        }
+        return {'launched': dialogLaunches, 'count': uris.length};
+      case 'deleteSharedFiles':
+        final uris = _urisOf(call);
+        requests.add((call.method, uris));
+        if (deleteThrows) throw PlatformException(code: 'PERMISSION_DENIED');
+        return [
+          for (final uri in uris)
+            {'uri': uri, 'success': !deleteFails.contains(uri)},
+        ];
       case 'getAppsTotalBytes':
         if (onGetApps != null) return onGetApps!();
         return appsBytes;
     }
     return null;
+  }
+
+  List<String> _urisOf(MethodCall call) =>
+      ((call.arguments as Map)['uris'] as List).cast<String>();
+
+  /// O resultado do diálogo chega pelo canal, como no Android.
+  void _answerDialog(List<String> uris) {
+    final accepted = dialogAnswers.isEmpty || dialogAnswers.removeAt(0);
+    TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          _channel.name,
+          _channel.codec.encodeMethodCall(
+            MethodCall('onTrashResult', {
+              'success': accepted,
+              'results': [
+                for (final uri in uris)
+                  {
+                    'uri': uri,
+                    'success': accepted,
+                    if (!accepted) 'errorCode': 'USER_CANCELLED',
+                  },
+              ],
+            }),
+          ),
+          (_) {},
+        );
   }
 }

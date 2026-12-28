@@ -59,6 +59,11 @@ void main() {
     await repository.setFiles([
       _file(id: 'elegivel', kind: MediaKind.document),
       _file(id: 'recente', kind: MediaKind.document),
+      _file(
+        id: 'antigo',
+        kind: MediaKind.document,
+        displayName: 'DOC-20230105-WA0001.pdf',
+      ),
       _file(id: 'sem-data', kind: MediaKind.document),
     ]);
     await repository.saveReceipt(_receipt('elegivel', DateTime(2024, 10, 1)));
@@ -66,6 +71,15 @@ void main() {
     await repository.saveReceipt(
       ReceiptRecord(
         fileId: 'sem-data',
+        category: 'receipt',
+        confidence: 0.9,
+        updatedAt: now,
+      ),
+    );
+    // Sem data de pagamento, vale a data do ficheiro.
+    await repository.saveReceipt(
+      ReceiptRecord(
+        fileId: 'antigo',
         category: 'receipt',
         confidence: 0.9,
         updatedAt: now,
@@ -81,9 +95,8 @@ void main() {
         .where((suggestion) => suggestion.kind == SuggestionKind.receipts)
         .toList();
     expect(receipts, hasLength(1));
-    expect(receipts.single.fileIds, ['elegivel']);
-    expect(receipts.single.id, 'receipts_2024');
-    expect(receipts.single.reason, contains('seis meses'));
+    expect(receipts.single.fileIds, ['antigo', 'elegivel']);
+    expect(receipts.single.title, 'Comprovativos com mais de 6 meses');
   });
 
   test('distingue vídeos grandes, capturas e duplicados verificados', () async {

@@ -13,6 +13,7 @@ import 'package:livre/features/home/home_controller.dart';
 import 'package:livre/features/home/review_section.dart';
 import 'package:livre/features/home/space_status_section.dart';
 import 'package:livre/features/home/usage_section.dart';
+import 'package:livre/features/scanner/scan_status_provider.dart';
 import 'package:livre/features/scanner/scanner_service.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
@@ -115,16 +116,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       case SuggestionKind.whatsapp:
         context.push('/whatsapp');
       case SuggestionKind.receipts:
-        final year = int.tryParse(suggestion.id.split('_').last);
-        context.push(
-          '/library',
-          extra: {
-            'title': suggestion.title,
-            'category': 'documents',
-            'receiptsOnly': true,
-            'year': year,
-          },
-        );
+        context.push('/receipts');
       case SuggestionKind.largeVideos:
         context.push(
           '/library',

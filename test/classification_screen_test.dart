@@ -17,7 +17,10 @@ const _grantError = 'Não foi possível registar o consentimento.';
 
 class _FakeOcrService implements OcrService {
   @override
-  Future<OcrResult> recognizeTextFromUri(String contentUri) async =>
+  Future<OcrResult> recognizeTextFromUri(
+    String contentUri, {
+    bool isPdf = false,
+  }) async =>
       const OcrResult(success: true, text: 'authorised text');
 
   @override

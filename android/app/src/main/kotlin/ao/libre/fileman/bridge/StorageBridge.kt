@@ -2,9 +2,9 @@ package ao.libre.fileman.bridge
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -18,6 +18,8 @@ import ao.libre.fileman.storage.SafDocumentTreeInventory
 import ao.libre.fileman.storage.StorageVolumeStats
 import ao.libre.fileman.storage.ThumbnailLoader
 import ao.libre.fileman.cleanup.MediaStoreTrashAdapter
+import ao.libre.fileman.cleanup.RemovalTargets
+import ao.libre.fileman.ocr.PdfPageRenderer
 import ao.libre.fileman.permissions.StoragePermissions
 
 /**
@@ -51,9 +53,14 @@ class StorageBridge private constructor(
         permissions = StoragePermissions(activity, activity.applicationContext)
         safInventory = SafDocumentTreeInventory(activity, activity.applicationContext)
         installedApps = InstalledAppsInventory(activity.applicationContext)
+        // Cópias que ficaram se a aplicação foi terminada a meio de uma leitura.
+        activity.cacheDir.listFiles { file -> file.name.startsWith("ocr_") }
+            ?.forEach { it.delete() }
     }
 
     companion object {
+        private const val MAX_OCR_PIXELS = 64_000_000L
+
         fun registerWith(binaryMessenger: BinaryMessenger, activity: Activity): StorageBridge {
             return StorageBridge(binaryMessenger, activity)
         }
@@ -233,22 +240,58 @@ class StorageBridge private constructor(
                     result.error("INVALID_URI", "URI inválida para leitura", null)
                     return
                 }
-                try {
-                    val tempFile = File(activity.cacheDir, "ocr_${System.currentTimeMillis()}.tmp")
-                    val input = activity.contentResolver.openInputStream(uri)
-                        ?: run {
-                            result.error("NO_STREAM", "Não foi possível abrir o URI para leitura", null)
-                            return
+                // Fora da thread principal: o reconhecimento lê muitos ficheiros.
+                Thread {
+                    try {
+                        val input = activity.contentResolver.openInputStream(uri)
+                            ?: throw java.io.FileNotFoundException("URI inacessível")
+                        val tempFile = File.createTempFile("ocr_", ".tmp", activity.cacheDir)
+                        try {
+                            input.use { inp -> tempFile.outputStream().use { inp.copyTo(it) } }
+                            requireReadableSize(tempFile)
+                        } catch (e: Exception) {
+                            tempFile.delete()
+                            throw e
                         }
-                    input.use { inp ->
-                        FileOutputStream(tempFile).use { out ->
-                            inp.copyTo(out)
+                        activity.runOnUiThread { result.success(tempFile.absolutePath) }
+                    } catch (e: Exception) {
+                        activity.runOnUiThread {
+                            result.error("READ_FAILED", "Falha ao ler URI: ${e.message}", null)
                         }
                     }
-                    result.success(tempFile.absolutePath)
-                } catch (e: Exception) {
-                    result.error("READ_FAILED", "Falha ao ler URI: ${e.message}", null)
+                }.start()
+            }
+            "renderPdfPageToTempFile" -> {
+                val uri = Uri.parse(call.argument<String>("uri") ?: "")
+                if (uri.scheme == null) {
+                    result.error("INVALID_URI", "URI inválida para leitura", null)
+                    return
                 }
+                Thread {
+                    try {
+                        val page = PdfPageRenderer.renderFirstPage(activity, uri)
+                        activity.runOnUiThread { result.success(page.absolutePath) }
+                    } catch (e: SecurityException) {
+                        activity.runOnUiThread {
+                            result.error("PDF_PROTECTED", "O PDF está protegido", null)
+                        }
+                    } catch (e: Exception) {
+                        activity.runOnUiThread {
+                            result.error("READ_FAILED", "Não foi possível ler o PDF", null)
+                        }
+                    }
+                }.start()
+            }
+            "resolveRemovalTargets" -> {
+                val uris = call.argument<List<String>>("uris") ?: emptyList()
+                Thread {
+                    try {
+                        val targets = RemovalTargets(activity.applicationContext).resolve(uris)
+                        activity.runOnUiThread { result.success(targets) }
+                    } catch (e: Exception) {
+                        activity.runOnUiThread { result.error("RESOLVE_FAILED", e.message, null) }
+                    }
+                }.start()
             }
             "isManageExternalStorageGranted" -> {
                 result.success(permissions.isManageExternalStorageGranted())
@@ -283,25 +326,32 @@ class StorageBridge private constructor(
                     result.error("PERMISSION_DENIED", "O acesso completo foi revogado.", null)
                     return
                 }
-                val roots = (activity.getSystemService(android.content.Context.STORAGE_SERVICE) as android.os.storage.StorageManager)
-                    .storageVolumes.mapNotNull { it.directory }.map { it.canonicalFile }
-                val results = (call.argument<List<String>>("uris") ?: emptyList()).map { rawUri ->
-                    val uri = Uri.parse(rawUri)
-                    val file = if (uri.scheme == "file") File(uri.path ?: "").canonicalFile else null
-                    val allowed = file != null && roots.any { root ->
-                        file.path.startsWith(root.path + File.separator) &&
-                            !file.path.contains("/Android/data/") &&
-                            !file.path.contains("/Android/obb/")
+                // Fora da thread principal: podem ser centenas de ficheiros.
+                Thread {
+                    try {
+                        val roots = (activity.getSystemService(android.content.Context.STORAGE_SERVICE) as android.os.storage.StorageManager)
+                            .storageVolumes.mapNotNull { it.directory }.map { it.canonicalFile }
+                        val results = (call.argument<List<String>>("uris") ?: emptyList()).map { rawUri ->
+                            val uri = Uri.parse(rawUri)
+                            val file = if (uri.scheme == "file") File(uri.path ?: "").canonicalFile else null
+                            val allowed = file != null && roots.any { root ->
+                                file.path.startsWith(root.path + File.separator) &&
+                                    !file.path.contains("/Android/data/") &&
+                                    !file.path.contains("/Android/obb/")
+                            }
+                            val deleted = allowed && file!!.isFile && file.delete()
+                            mapOf(
+                                "uri" to rawUri,
+                                "success" to deleted,
+                                "errorCode" to if (deleted) null else "NOT_DELETED",
+                                "errorMessage" to if (deleted) null else "Ficheiro não acessível ou eliminado.",
+                            )
+                        }
+                        activity.runOnUiThread { result.success(results) }
+                    } catch (e: Exception) {
+                        activity.runOnUiThread { result.error("DELETE_FAILED", e.message, null) }
                     }
-                    val deleted = allowed && file!!.isFile && file.delete()
-                    mapOf(
-                        "uri" to rawUri,
-                        "success" to deleted,
-                        "errorCode" to if (deleted) null else "NOT_DELETED",
-                        "errorMessage" to if (deleted) null else "Ficheiro não acessível ou eliminado.",
-                    )
-                }
-                result.success(results)
+                }.start()
             }
             "queryAllSharedFiles" -> {
                 if (!permissions.isManageExternalStorageGranted()) {
@@ -325,7 +375,10 @@ class StorageBridge private constructor(
                     }
                     try {
                     roots.asSequence().flatMap { root ->
-                        root.walkTopDown().filter { it.isFile && it.canRead() }
+                        root.walkTopDown().filter {
+                            // Os itens da Reciclagem já foram apagados pela pessoa.
+                            it.isFile && it.canRead() && !it.name.startsWith(".trashed-")
+                        }
                     }.forEach { file ->
                             val extension = file.extension.lowercase()
                             val mime = mimeMap.getMimeTypeFromExtension(extension)
@@ -526,6 +579,15 @@ class StorageBridge private constructor(
             "source" to info.source,
             "capability" to info.capability
         )
+    }
+
+    /** Uma imagem com dimensões enormes esgotava a memória ao ser lida. */
+    private fun requireReadableSize(image: File) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(image.path, bounds)
+        if (bounds.outWidth.toLong() * bounds.outHeight > MAX_OCR_PIXELS) {
+            throw java.io.IOException("Imagem demasiado grande")
+        }
     }
 }
 

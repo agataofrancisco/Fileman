@@ -8,6 +8,7 @@ import 'package:livre/data/repositories/storage_inventory_repository_impl.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/storage_overview.dart';
 import 'package:livre/features/home/home_controller.dart';
+import 'package:livre/features/scanner/scan_status_provider.dart';
 import 'package:livre/features/scanner/scanner_service.dart';
 
 import 'support/fake_storage_channel.dart';

@@ -4,6 +4,15 @@ import 'package:livre/features/ocr/document_taxonomy.dart';
 
 void main() {
   group('DocumentTaxonomy.classify', () {
+    test('um comprovativo digital não é confundido com um extracto', () {
+      final c = DocumentTaxonomy.classify(
+        'MULTICAIXA Express\nBanco Exemplo\nConta 0000\nTransferência\n'
+        'Montante 1.000,00 Kz\nTransacção 0001',
+      );
+      expect(c.category, DocumentCategory.receipt);
+      expect(c.confidence, 0.9);
+    });
+
     test('deteta fatura por palavras-chave', () {
       final c = DocumentTaxonomy.classify(
         'FATURA NIF 500000000 valor total 15000,00 emitida em 10/11/2026',
@@ -11,7 +20,7 @@ void main() {
       expect(c.category, DocumentCategory.invoice);
       expect(c.confidence, greaterThan(0.5));
       expect(c.reasonCodes, isNotEmpty);
-      expect(c.taxonomyVersion, 'local-rules-v1');
+      expect(c.taxonomyVersion, 'local-rules-v2');
     });
 
     test('deteta recibo', () {
@@ -64,7 +73,7 @@ void main() {
       final c = DocumentTaxonomy.classify('FATURA valor total');
       final classification = c.toClassification(
         fileId: 'file-1',
-        modelId: 'local-rules-v1',
+        modelId: 'local-rules-v2',
       );
       expect(classification.deleteAuthorized, isFalse);
       expect(classification.source, ClassificationSource.local);

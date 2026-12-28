@@ -9,13 +9,14 @@ import '../../features/library/library_screen.dart';
 import '../../features/explorer/explorer_screen.dart';
 import '../../features/duplicates/duplicates_screen.dart';
 import '../../features/large_files/large_files_screen.dart';
-import '../../features/whatsapp/whatsapp_hub_screen.dart';
 import '../../features/whatsapp/whatsapp_screen.dart';
 import '../../features/whatsapp/whatsapp_image_review_screen.dart';
 import '../../features/whatsapp/whatsapp_media_service.dart';
 import '../../features/ocr/classification_screen.dart';
 import '../../features/apps/apps_screen.dart';
 import '../../features/review/context_review_screen.dart';
+import '../../features/cleanup/media_cleanup_builder.dart';
+import '../../features/cleanup/media_cleanup_screen.dart';
 import '../../features/cleanup/review_queue_screen.dart';
 import '../../features/cleanup/cleanup_report_screen.dart';
 
@@ -77,7 +78,13 @@ final GoRouter livreRouter = GoRouter(
     // WhatsApp
     GoRoute(
       path: '/whatsapp',
-      builder: (context, state) => const WhatsappHubScreen(),
+      builder: (context, state) =>
+          const MediaCleanupScreen(scope: CleanupScope.whatsapp),
+    ),
+    GoRoute(
+      path: '/receipts',
+      builder: (context, state) =>
+          const MediaCleanupScreen(scope: CleanupScope.allReceipts),
     ),
     GoRoute(
       path: '/whatsapp/folders',

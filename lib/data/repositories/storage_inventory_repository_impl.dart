@@ -477,6 +477,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     for (final id in ids) {
       _published.remove(id);
       _staged.remove(id);
+      // Outro ficheiro pode vir a ocupar o mesmo caminho.
+      _receipts.remove(id);
     }
     await flush();
   }
@@ -492,14 +494,16 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     return record?.paymentDate;
   }
 
-  Future<void> saveReceipt(ReceiptRecord record) async {
+  /// Com `persist: false`, quem grava muitos seguidos chama [flush] no fim.
+  Future<void> saveReceipt(ReceiptRecord record, {bool persist = true}) async {
     await _ensureLoaded();
     if (record.fileId.isEmpty) return;
     _receipts[record.fileId] = record;
-    _schedulePersist();
+    if (persist) _schedulePersist();
   }
 
-  /// Guarda uma correção local da data de pagamento sem tocar no documento.
+  /// Guarda a data de pagamento indicada pela pessoa, sem tocar no documento.
+  /// Quem a indica confirma que é um comprovativo.
   Future<void> setPaymentDate(String fileId, DateTime date) async {
     await _ensureLoaded();
     final current = _receipts[fileId];
@@ -514,6 +518,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
             updatedAt: DateTime.now(),
           )
         : current.copyWith(
+            category: 'receipt',
+            confidence: 1.0,
             paymentDate: date,
             dateCorrectedByUser: true,
             updatedAt: DateTime.now(),

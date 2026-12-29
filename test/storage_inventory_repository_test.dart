@@ -66,9 +66,7 @@ void main() {
       await repository.flushReceipts();
       await repository.flush();
       final indexFile = File('${directory.path}/inventory.json');
-      expect(await indexFile.exists(), isTrue);
-      final inventory = await indexFile.readAsString();
-      expect(inventory, isNot(contains('receipts')));
+      expect(await indexFile.exists(), isFalse);
       final receiptsFile = File('${directory.path}/receipts.jsonl');
       expect(await receiptsFile.exists(), isTrue);
       expect(repository.receiptFor('a')?.paymentDate, DateTime(2025, 2, 14));

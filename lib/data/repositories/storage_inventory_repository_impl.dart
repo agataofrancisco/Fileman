@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:livre/data/repositories/inventory_store.dart';
 import 'package:livre/data/repositories/receipt_store.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/receipt_record.dart';
@@ -18,13 +18,12 @@ import 'package:livre/domain/repositories/storage_inventory_repository.dart';
 /// versão publicada quando termina com sucesso ([publishScan]). Cancelar,
 /// falhar ou fechar a app a meio conserva a análise anterior.
 ///
-/// Os comprovativos têm ficheiro próprio, gerido por [ReceiptStore].
+/// A lista é lida e gravada por [InventoryStore]; os comprovativos têm ficheiro
+/// próprio, gerido por [ReceiptStore].
 class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   /// Instância partilhada pela app durante a sessão.
   static final StorageInventoryRepositoryImpl shared =
       StorageInventoryRepositoryImpl();
-
-  static const int schemaVersion = 2;
 
   final Map<String, StorageVolume> _volumes = {};
   final Map<String, StorageSource> _sources = {};
@@ -40,7 +39,14 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void>? _loadFuture;
   Future<void> _writeFuture = Future.value();
   Timer? _persistTimer;
-  File? _indexFile;
+  InventoryStore? _inventoryStore;
+
+  /// Há mudanças por gravar em `inventory.json`.
+  bool _changed = false;
+
+  /// O inventário existe mas não se conseguiu ler: só uma análise nova o
+  /// substitui.
+  bool _inventoryUnreadable = false;
   ReceiptStore? _receiptStore;
   bool _receiptsUnreadable = false;
   Future<void> _receiptWrite = Future.value();
@@ -61,8 +67,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     try {
       final directory =
           _storageDirectoryOverride ?? await getApplicationSupportDirectory();
-      _indexFile = File(
-        '${directory.path}${Platform.pathSeparator}inventory.json',
+      _inventoryStore = InventoryStore(
+        File('${directory.path}${Platform.pathSeparator}inventory.json'),
       );
       _receiptStore = ReceiptStore(
         File('${directory.path}${Platform.pathSeparator}receipts.jsonl'),
@@ -71,63 +77,33 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
       // Permite abrir o dashboard em testes sem plugin de sistema de ficheiros.
       return;
     }
-    final legacy = <ReceiptRecord>[];
-    await _loadInventory(legacy);
-    await _loadReceipts(legacy);
+    await _loadReceipts(await _loadInventory());
   }
 
-  Future<void> _loadInventory(List<ReceiptRecord> legacy) async {
+  /// Devolve os comprovativos que ainda estejam no inventário.
+  Future<List<ReceiptRecord>> _loadInventory() async {
     try {
-      if (!await _indexFile!.exists()) return;
-      final decoded =
-          jsonDecode(await _indexFile!.readAsString()) as Map<String, dynamic>;
-
-      for (final raw in (decoded['volumes'] as List? ?? const [])) {
-        final map = raw as Map<String, dynamic>;
-        final volume = StorageVolume(
-          id: map['id'] as String,
-          displayName: map['displayName'] as String,
-          totalBytes: map['totalBytes'] as int?,
-          freeBytes: map['freeBytes'] as int?,
-          kind: map['kind'] as String,
-          mounted: map['mounted'] as bool,
-        );
+      final snapshot = await _inventoryStore!.load();
+      if (snapshot == null) return const [];
+      _publishedAt = snapshot.publishedAt;
+      for (final volume in snapshot.volumes) {
         _volumes[volume.id] = volume;
       }
-
-      for (final raw in (decoded['sources'] as List? ?? const [])) {
-        final map = raw as Map<String, dynamic>;
-        final source = StorageSource(
-          id: map['id'] as String,
-          kind: StorageSourceKind.values.byName(map['kind'] as String),
-          rootUri: map['rootUri'] as String?,
-          permissionState: PermissionState.values.byName(
-            map['permissionState'] as String,
-          ),
-          coverage: map['coverage'] as String? ?? 'unknown',
-        );
+      for (final source in snapshot.sources) {
         _sources[source.id] = source;
       }
-
-      // O formato legado não tinha data de análise; nesse caso a origem fica
-      // desconhecida em vez de inventar uma data.
-      final publishedMs = decoded['publishedAt'];
-      _publishedAt = publishedMs is int
-          ? DateTime.fromMillisecondsSinceEpoch(publishedMs)
-          : null;
-
-      for (final raw in (decoded['files'] as List? ?? const [])) {
-        final file = _fileFromJson(raw as Map<String, dynamic>);
+      for (final file in snapshot.files) {
         _published[file.id] = file;
       }
-
-      for (final raw in (decoded['receipts'] as List? ?? const [])) {
-        final record = ReceiptRecord.fromJson(raw as Map<String, dynamic>);
-        if (record.fileId.isNotEmpty) legacy.add(record);
-      }
+      return [
+        for (final record in snapshot.receipts)
+          if (record.fileId.isNotEmpty) record,
+      ];
     } catch (_) {
-      // Uma base antiga/corrompida não bloqueia a abertura da app. A versão
-      // anterior, se existir, continua intacta no ficheiro.
+      // Uma base corrompida não bloqueia a abertura da app e continua intacta
+      // no ficheiro.
+      _inventoryUnreadable = true;
+      return const [];
     }
   }
 
@@ -153,119 +129,54 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     }
     try {
       await _writeReceipts();
+      // A próxima gravação retira-os do inventário.
+      _changed = true;
     } on FileSystemException {
       // Continuam no inventário; a próxima gravação volta a tentar.
     }
   }
 
-  IndexedFile _fileFromJson(Map<String, dynamic> map) {
-    return IndexedFile(
-      id: map['id'] as String,
-      sourceId: map['sourceId'] as String,
-      contentUri: map['contentUri'] as String,
-      displayName: map['displayName'] as String?,
-      relativePath: map['relativePath'] as String?,
-      mime: map['mime'] as String?,
-      sizeBytes: (map['sizeBytes'] as num?)?.toInt(),
-      modifiedAt: _date(map['modifiedAt']),
-      capturedAt: _date(map['capturedAt']),
-      addedAt: _date(map['addedAt']),
-      durationMs: (map['durationMs'] as num?)?.toInt(),
-      width: (map['width'] as num?)?.toInt(),
-      height: (map['height'] as num?)?.toInt(),
-      mediaKind: MediaKind.values.byName(map['mediaKind'] as String),
-      fingerprint: map['fingerprint'] as String?,
-      protected: map['protected'] as bool? ?? false,
-      accessStatus: AccessStatus.values.byName(map['accessStatus'] as String),
-      scanGeneration: (map['scanGeneration'] as num?)?.toInt() ?? 0,
-      contentSignature: map['contentSignature'] as String?,
-      sourceKind: map['sourceKind'] as String?,
-      volumeName: map['volumeName'] as String?,
-    );
-  }
-
-  static Map<String, dynamic> _fileToJson(IndexedFile f) {
-    return {
-      'id': f.id,
-      'sourceId': f.sourceId,
-      'contentUri': f.contentUri,
-      'displayName': f.displayName,
-      'relativePath': f.relativePath,
-      'mime': f.mime,
-      'sizeBytes': f.sizeBytes,
-      'modifiedAt': f.modifiedAt?.millisecondsSinceEpoch,
-      'capturedAt': f.capturedAt?.millisecondsSinceEpoch,
-      'addedAt': f.addedAt?.millisecondsSinceEpoch,
-      'durationMs': f.durationMs,
-      'width': f.width,
-      'height': f.height,
-      'mediaKind': f.mediaKind.name,
-      'fingerprint': f.fingerprint,
-      'protected': f.protected,
-      'accessStatus': f.accessStatus.name,
-      'scanGeneration': f.scanGeneration,
-      'contentSignature': f.contentSignature,
-      'sourceKind': f.sourceKind,
-      if (f.volumeName != null) 'volumeName': f.volumeName,
-    };
-  }
-
-  static DateTime? _date(dynamic milliseconds) => milliseconds is num
-      ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt())
-      : null;
-
   void _schedulePersist() {
-    if (_indexFile == null) return;
+    _changed = true;
+    if (_inventoryStore == null) return;
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 800), () {
-      _writeFuture = _writeFuture.then((_) => _persistSnapshot());
+      // Se falhar, continua por gravar e a próxima gravação volta a tentar.
+      unawaited(_persist().catchError((_) {}));
     });
   }
 
+  /// Grava já o que estiver por gravar.
   Future<void> flush() async {
     await _ensureLoaded();
     _persistTimer?.cancel();
-    if (_indexFile == null) return;
-    _writeFuture = _writeFuture.then((_) => _persistSnapshot());
-    await _writeFuture;
+    if (_inventoryStore == null) return;
+    await _persist();
   }
 
-  Future<void> _persistSnapshot() async {
-    final file = _indexFile;
-    if (file == null) return;
-    final payload = <String, dynamic>{
-      'schemaVersion': schemaVersion,
-      'publishedAt': _publishedAt?.millisecondsSinceEpoch,
-      'volumes': _volumes.values
-          .map(
-            (v) => {
-              'id': v.id,
-              'displayName': v.displayName,
-              'totalBytes': v.totalBytes,
-              'freeBytes': v.freeBytes,
-              'kind': v.kind,
-              'mounted': v.mounted,
-            },
-          )
-          .toList(),
-      'sources': _sources.values
-          .map(
-            (s) => {
-              'id': s.id,
-              'kind': s.kind.name,
-              'rootUri': s.rootUri,
-              'permissionState': s.permissionState.name,
-              'coverage': s.coverage,
-            },
-          )
-          .toList(),
-      'files': _published.values.map(_fileToJson).toList(),
-      if (!_receiptsMigrated && _receipts.isNotEmpty)
-        'receipts': _receipts.values.map((r) => r.toJson()).toList(),
-    };
-    final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(jsonEncode(payload), flush: true);
-    await temporary.rename(file.path);
+  /// Uma gravação de cada vez, e só se algo mudou desde a última.
+  Future<void> _persist() {
+    final write = _writeFuture.then((_) async {
+      final store = _inventoryStore;
+      if (store == null || !_changed || _inventoryUnreadable) return;
+      _changed = false;
+      try {
+        await store.save(
+          InventorySnapshot(
+            publishedAt: _publishedAt,
+            volumes: _volumes.values.toList(),
+            sources: _sources.values.toList(),
+            files: _published.values.toList(),
+            receipts: _receiptsMigrated ? const [] : _receipts.values.toList(),
+          ),
+        );
+      } catch (_) {
+        _changed = true;
+        rethrow;
+      }
+    });
+    _writeFuture = write.catchError((_) {});
+    return write;
   }
 
   // ----- Leitura -----
@@ -435,6 +346,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     _staging = false;
     _stagingStartedAt = null;
     _publishedAt = DateTime.now();
+    _changed = true;
+    _inventoryUnreadable = false;
     await flush();
     return _publishedAt!;
   }
@@ -469,17 +382,17 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
 
   Future<void> updateSourcePermission(
     String sourceId,
-    PermissionState state, {
-    String coverage = 'unknown',
-  }) async {
+    PermissionState state,
+  ) async {
     await _ensureLoaded();
     final current = _sources[sourceId];
+    // O Início confirma a permissão sempre que abre.
+    if (current?.permissionState == state) return;
     if (current == null) {
       _sources[sourceId] = StorageSource(
         id: sourceId,
         kind: StorageSourceKind.mediaStore,
         permissionState: state,
-        coverage: coverage,
       );
     } else {
       _sources[sourceId] = StorageSource(
@@ -487,7 +400,6 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
         kind: current.kind,
         rootUri: current.rootUri,
         permissionState: state,
-        coverage: coverage,
       );
     }
     _schedulePersist();
@@ -521,7 +433,6 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     _staged.removeWhere(
       (id, file) => file.sourceId == sourceId && !ids.contains(id),
     );
-    _schedulePersist();
   }
 
   /// Acrescenta os registos por gravar a `receipts.jsonl`.
@@ -578,13 +489,17 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     await _ensureLoaded();
     var hadReceipt = false;
     for (final id in ids) {
-      _published.remove(id);
+      if (_published.remove(id) != null) _changed = true;
       _staged.remove(id);
       // Outro ficheiro pode vir a ocupar o mesmo caminho.
       hadReceipt = _receipts.remove(id) != null || hadReceipt;
       _pendingReceipts.remove(id);
     }
-    if (hadReceipt) _receiptsNeedRewrite = true;
+    if (hadReceipt) {
+      _receiptsNeedRewrite = true;
+      // Os registos ainda por passar estão no inventário.
+      if (!_receiptsMigrated) _changed = true;
+    }
     try {
       if (hadReceipt) await _writeReceipts();
     } finally {

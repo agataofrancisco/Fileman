@@ -515,6 +515,23 @@ void main() {
     expect(_FakeReceiptScan.retries, 1);
   });
 
+  testWidgets('na primeira análise não oferece analisar outra vez', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      analysed: false,
+      files: [],
+      status: ScannerStatus.scanning,
+    );
+    expect(
+      find.text('A analisar. Os totais ainda podem subir.'),
+      findsOneWidget,
+    );
+    expect(find.text('Ainda não analisei o telefone'), findsNothing);
+    expect(find.text('Analisar'), findsNothing);
+  });
+
   testWidgets('sem análise, sem acesso, a analisar e com erro', (tester) async {
     await pump(tester, analysed: false, files: []);
     expect(find.text('Ainda não analisei o telefone'), findsOneWidget);

@@ -18,6 +18,8 @@ import 'package:livre/features/cleanup/month_section.dart';
 import 'package:livre/features/cleanup/period_selector.dart';
 import 'package:livre/features/home/home_cards.dart';
 import 'package:livre/features/receipts/receipt_scan_controller.dart';
+import 'package:livre/features/scanner/scan_status_provider.dart';
+import 'package:livre/features/scanner/scanner_service.dart';
 
 enum _RowAction { paymentDate, identify }
 
@@ -113,15 +115,15 @@ class MediaCleanupScreen extends ConsumerWidget {
                 await controller.refresh();
               },
             )
-          else ...[
-            const ScanNotice(),
+          else if (ref.watch(scanStatusProvider) == ScannerStatus.scanning)
+            const ScanNotice()
+          else
             HomeNotice(
               title: 'Ainda não analisei o telefone',
               body: 'A análise é feita no telefone e não apaga nada.',
               actionLabel: 'Analisar',
               onAction: () => ref.read(scannerServiceProvider).scan(),
             ),
-          ],
         ],
       );
     }

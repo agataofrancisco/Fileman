@@ -69,6 +69,7 @@ class ScannerService {
   /// Inicia ou retoma a análise das fontes autorizadas.
   Future<void> scan() async {
     if (_status == ScannerStatus.scanning) return;
+    if (_status == ScannerStatus.paused) return resume();
 
     _status = ScannerStatus.scanning;
     _statusController.add(_status);

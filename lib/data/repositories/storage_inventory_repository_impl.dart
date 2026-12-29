@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:livre/data/repositories/inventory_store.dart';
 import 'package:livre/data/repositories/receipt_store.dart';
+import 'package:livre/data/repositories/staged_files.dart';
 import 'package:livre/domain/entities/indexed_file.dart';
 import 'package:livre/domain/entities/receipt_record.dart';
 import 'package:livre/domain/entities/storage_source.dart';
@@ -28,7 +29,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   final Map<String, StorageVolume> _volumes = {};
   final Map<String, StorageSource> _sources = {};
   final Map<String, IndexedFile> _published = {};
-  final Map<String, IndexedFile> _staged = {};
+  final StagedFiles _staged = StagedFiles();
   final Map<String, ReceiptRecord> _receipts = {};
   final Set<String> _pendingReceipts = {};
 
@@ -294,16 +295,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void> stageFiles(Iterable<IndexedFile> files) async {
     await _ensureLoaded();
     _staging = true;
-    for (final file in files) {
-      final identity = _identity(file);
-      final existing = _staged.values.where((f) => _identity(f) == identity);
-      if (existing.isEmpty) {
-        _staged[file.id] = file;
-      } else if (_sourceRank(file) < _sourceRank(existing.first)) {
-        _staged.remove(existing.first.id);
-        _staged[file.id] = file;
-      }
-    }
+    files.forEach(_staged.add);
   }
 
   /// Publica a análise preparada, deduplicando por identidade verificada.
@@ -314,14 +306,14 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     await _ensureLoaded();
     final previousIds = <String, String>{};
     for (final file in _published.values) {
-      previousIds.putIfAbsent(_identity(file), () => file.id);
+      previousIds.putIfAbsent(fileIdentity(file), () => file.id);
     }
 
     final byIdentity = <String, IndexedFile>{};
     for (final file in _staged.values) {
-      final identity = _identity(file);
+      final identity = fileIdentity(file);
       final current = byIdentity[identity];
-      if (current == null || _sourceRank(file) < _sourceRank(current)) {
+      if (current == null || sourceRank(file) < sourceRank(current)) {
         byIdentity[identity] = file;
       }
     }
@@ -408,9 +400,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   /// Publica diretamente uma lista (usado em testes e migrações explícitas).
   Future<void> setFiles(List<IndexedFile> files) async {
     await _ensureLoaded();
-    _staged
-      ..clear()
-      ..addEntries(files.map((f) => MapEntry(f.id, f)));
+    _staged.clear();
+    files.forEach(_staged.add);
     _staging = true;
     await publishScan();
   }
@@ -425,14 +416,6 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     _staging = false;
     _publishedAt = null;
     _schedulePersist();
-  }
-
-  /// Mantém apenas os ficheiros indicados de uma fonte na análise em curso.
-  Future<void> retainSourceFiles(String sourceId, Set<String> ids) async {
-    await _ensureLoaded();
-    _staged.removeWhere(
-      (id, file) => file.sourceId == sourceId && !ids.contains(id),
-    );
   }
 
   /// Acrescenta os registos por gravar a `receipts.jsonl`.
@@ -553,51 +536,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     await _saveNow();
   }
 
-  // ----- Identidade e autorização -----
-
-  String _identity(IndexedFile file) {
-    final signature = file.contentSignature?.trim();
-    final fingerprint = file.fingerprint?.trim();
-    final content = (signature != null && signature.isNotEmpty)
-        ? 'sig:$signature'
-        : (fingerprint != null && fingerprint.isNotEmpty)
-        ? 'fp:$fingerprint'
-        : null;
-
-    if (content != null) {
-      // A mesma cópia vista por outra fonte tem o mesmo conteúdo e o mesmo
-      // caminho/nome. Cópias distintas do mesmo conteúdo (por exemplo em pastas
-      // diferentes) continuam a ser entradas separadas para poderem ser
-      // revistas como duplicados.
-      final path = file.relativePath?.trim();
-      final location = path != null && path.isNotEmpty
-          ? path
-          : file.displayName?.trim() ?? '';
-      return location.isEmpty ? content : '$content|at:$location';
-    }
-
-    final uri = file.contentUri.trim();
-    if (uri.isNotEmpty) return 'uri:$uri';
-    return 'id:${file.id}';
-  }
-
-  int _sourceRank(IndexedFile file) {
-    switch (file.sourceKind) {
-      case 'whatsapp_media':
-      case 'whatsapp':
-        return 0;
-      case 'media_store':
-      case 'mediastore':
-        return 1;
-      case 'shared_storage_all_files':
-      case 'all_files':
-        return 2;
-      case 'saf':
-        return 3;
-      default:
-        return 4;
-    }
-  }
+  // ----- Autorização -----
 
   bool _sourceAuthorized(IndexedFile file) {
     if (_sources.isEmpty) return true;
@@ -612,14 +551,14 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     final merged = <String, IndexedFile>{};
     final identities = <String, String>{};
     for (final file in [..._published.values, ..._staged.values]) {
-      final identity = _identity(file);
+      final identity = fileIdentity(file);
       final existing = identities[identity];
       if (existing == null) {
         identities[identity] = file.id;
         merged[file.id] = file;
       } else {
         final current = merged[existing];
-        if (current == null || _sourceRank(file) < _sourceRank(current)) {
+        if (current == null || sourceRank(file) < sourceRank(current)) {
           merged[existing] = file;
         }
       }

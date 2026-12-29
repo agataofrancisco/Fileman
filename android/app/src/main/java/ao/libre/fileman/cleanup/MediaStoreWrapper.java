@@ -17,7 +17,7 @@ import java.util.List;
 public class MediaStoreWrapper {
 
     public static IntentSender createTrashIntentSender(ContentResolver resolver, List<Uri> uris) {
-        android.app.PendingIntent pi = MediaStore.createTrashRequest(resolver, uris);
+        android.app.PendingIntent pi = MediaStore.createTrashRequest(resolver, uris, true);
         return pi != null ? pi.getIntentSender() : null;
     }
 

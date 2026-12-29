@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:google_ml_kit/google_ml_kit.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:livre/features/scanner/storage_service.dart';
 
 /// Resultado de um reconhecimento de texto (OCR) local.
@@ -40,7 +40,7 @@ class OcrService {
   static final OcrService shared = OcrService._();
   OcrService._();
 
-  final _textRecognizer = GoogleMlKit.vision.textRecognizer();
+  final _textRecognizer = TextRecognizer();
 
   /// Reconhece texto a partir de um URI. De um PDF lê só a primeira página.
   Future<OcrResult> recognizeTextFromUri(

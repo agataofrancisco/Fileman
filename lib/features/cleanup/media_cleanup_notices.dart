@@ -54,15 +54,12 @@ class ReceiptScanNotice extends ConsumerWidget {
     final scan = ref.watch(receiptScanProvider);
     final notifier = ref.read(receiptScanProvider.notifier);
     final hasFailed = scan.phase == ReceiptScanPhase.error;
-    final photosPending = scan.photosLeft > 0;
-
+    final photos = scan.photosLeft;
     if (!isDetailed) {
-      return scan.isPending || hasFailed || photosPending
-          ? NoticeLine(
+      return scan.isPending || hasFailed
+          ? const NoticeLine(
               icon: Icons.receipt_long_outlined,
-              text: photosPending
-                  ? '${scan.photosLeft} fotos por ler. Pode demorar e gastar bateria.'
-                  : 'Ainda há comprovativos por reconhecer',
+              text: 'Ainda há comprovativos por reconhecer',
             )
           : const SizedBox.shrink();
     }
@@ -83,31 +80,25 @@ class ReceiptScanNotice extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
-        if (photosPending && !scan.isReadingPhotos)
+        if (photos > 0 && !scan.isReadingPhotos) ...[
           NoticeLine(
-            icon: Icons.photo_library,
-            text: '${scan.photosLeft} fotos por ler. Pode demorar e gastar bateria.',
+            icon: Icons.receipt_long_outlined,
+            text:
+                '$photos ${photos == 1 ? 'foto' : 'fotos'} por ler. '
+                'Pode demorar e gastar bateria.',
           ),
-        if (photosPending && !scan.isReadingPhotos)
           Padding(
-            padding: const EdgeInsets.only(left: 28),
-            child: FilledButton.tonal(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
+            padding: const EdgeInsets.only(left: 28, top: 8),
+            child: OutlinedButton(
               onPressed: notifier.readPhotos,
               child: const Text('Procurar nas fotos'),
             ),
           ),
+        ],
         if (scan.isReadingPhotos)
           Padding(
-            padding: const EdgeInsets.only(left: 28),
+            padding: const EdgeInsets.only(left: 16),
             child: TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
               onPressed: notifier.stopPhotos,
               child: const Text('Parar'),
             ),
@@ -129,10 +120,6 @@ class ReceiptScanNotice extends ConsumerWidget {
           ),
         if (hasFailed || (scan.unread > 0 && !scan.isPending))
           TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            ),
             onPressed: notifier.retry,
             child: const Text('Tentar novamente'),
           ),

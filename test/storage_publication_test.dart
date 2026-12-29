@@ -124,7 +124,6 @@ void main() {
     await repository.setFiles([_file(id: 'doc-1')]);
     final paymentDate = DateTime(2024, 1, 31);
     await repository.setPaymentDate('doc-1', paymentDate);
-    await repository.flushReceipts();
     await repository.flush();
 
     final reopened = StorageInventoryRepositoryImpl(

@@ -25,7 +25,7 @@ class ReceiptScanState {
   /// Fotos candidatas sem registo, ainda por ler.
   final int photosLeft;
 
-  /// Se está a ler fotos (só a pedido da pessoa).
+  /// A pessoa pediu para ler as fotos e o pedido ainda vale.
   final bool isReadingPhotos;
 
   const ReceiptScanState({
@@ -85,11 +85,12 @@ class ReceiptScanController extends Notifier<ReceiptScanState> {
   bool _background = false;
   bool _disposed = false;
 
-  /// As fotos só são lidas depois de [readPhotos]. O pedido acaba ao parar,
-  /// ao terminar ou ao fechar a aplicação.
-  bool _readPhotosRequested = false;
-  bool _stopPhotos = false;
-  bool _retrying = false;
+  /// Pedido da pessoa; acaba ao terminar, ao parar, com um erro ou ao fechar a
+  /// aplicação.
+  bool _photosRequested = false;
+
+  /// O último erro interrompeu um pedido de fotos: só [retry] o repõe.
+  bool _photosInterrupted = false;
 
   @override
   ReceiptScanState build() {
@@ -115,27 +116,31 @@ class ReceiptScanController extends Notifier<ReceiptScanState> {
     return scan != ScannerStatus.scanning && scan != ScannerStatus.paused;
   }
 
-  /// Volta a tentar também os ficheiros que falharam nesta sessão.
+  /// Volta a tentar também os ficheiros que falharam nesta sessão. As fotos só
+  /// são lidas se o erro as interrompeu; senão contam como por ler.
   Future<void> retry() {
     _unread.clear();
-    _retrying = true;
     state = state.copyWith(unread: 0);
-    // Se havia fotos por ler, volta a pedi-las.
-    if (state.photosLeft > 0) _readPhotosRequested = true;
-    return resume();
+    return _photosInterrupted ? readPhotos() : resume();
   }
 
-  /// Pede para ler as fotos candidatas sem registo. Só começa depois dos PDF.
-  /// O pedido vale até parar, terminar ou fechar a aplicação.
+  /// Lê as fotos por ler, depois dos PDF que faltem.
   Future<void> readPhotos() {
-    _readPhotosRequested = true;
+    _photosInterrupted = false;
+    _photosRequested = true;
+    state = state.copyWith(isReadingPhotos: true);
     return resume();
   }
 
-  /// Para a leitura de fotos depois da foto em curso. Os registos já gravados
-  /// ficam guardados.
+  /// Pára depois da foto em curso.
   void stopPhotos() {
-    _stopPhotos = true;
+    _photosRequested = false;
+    state = state.copyWith(isReadingPhotos: false);
+  }
+
+  void _interruptPhotos() {
+    _photosInterrupted = _photosInterrupted || _photosRequested;
+    _photosRequested = false;
   }
 
   Future<void> resume() async {
@@ -148,26 +153,27 @@ class ReceiptScanController extends Notifier<ReceiptScanState> {
     try {
       await _run();
     } catch (_) {
-      if (!_disposed) state = state.copyWith(phase: ReceiptScanPhase.error);
+      _interruptPhotos();
+      if (!_disposed) {
+        state = state.copyWith(
+          phase: ReceiptScanPhase.error,
+          isReadingPhotos: false,
+        );
+      }
     } finally {
       _running = false;
     }
-    if (_runAgain) {
-      _runAgain = false;
-      await resume();
-    }
+    final again =
+        !_disposed && _runAgain && state.phase != ReceiptScanPhase.error;
+    _runAgain = false;
+    if (again) await resume();
   }
 
   Future<void> _run() async {
-    if (_disposed) return;
-    // Não deixa o microtask de build() sobrescrever um erro já apurado.
-    // Só retry() pode relançar a partir de erro.
-    if (state.phase == ReceiptScanPhase.error && !_retrying) return;
-    _retrying = false;
     final repository = ref.read(inventoryRepositoryProvider);
     final ocr = ref.read(ocrServiceProvider);
-    final pendingPdf = <IndexedFile>[];
-    final pendingPhotos = <IndexedFile>[];
+    final documents = <IndexedFile>[];
+    final photos = <IndexedFile>[];
     var found = 0;
 
     for (final file in await repository.publishedFiles()) {
@@ -178,28 +184,25 @@ class ReceiptScanController extends Notifier<ReceiptScanState> {
       }
       final named = matchReceiptName(file.displayName ?? '');
       if (named == null) {
-        if (isPdf(file)) {
-          pendingPdf.add(file);
-        } else {
-          pendingPhotos.add(file);
-        }
+        (isPdf(file) ? documents : photos).add(file);
       } else {
-        await repository.saveReceipt(_record(file, named));
+        await repository.saveReceipt(_record(file, named), persist: false);
         found++;
       }
     }
     if (_disposed) return;
 
-    final queue = sortIndexedFiles(pendingPdf);
+    var withPhotos = _photosRequested;
+    final queue = [
+      ...sortIndexedFiles(documents),
+      if (withPhotos) ...sortIndexedFiles(photos),
+    ];
     final alreadyDone = state.isPending ? state.done : 0;
     state = state.copyWith(
-      phase: queue.isEmpty && !_readPhotosRequested
-          ? ReceiptScanPhase.done
-          : ReceiptScanPhase.running,
+      phase: queue.isEmpty ? null : ReceiptScanPhase.running,
       done: alreadyDone,
       total: alreadyDone + queue.length,
-      photosLeft: pendingPhotos.length,
-      isReadingPhotos: false,
+      photosLeft: photos.length,
     );
 
     Future<void> publish() async {
@@ -217,101 +220,59 @@ class ReceiptScanController extends Notifier<ReceiptScanState> {
         if (!_disposed) state = state.copyWith(phase: ReceiptScanPhase.paused);
         return;
       }
+      final isPhoto = !isPdf(file);
+      if (isPhoto && !_photosRequested) {
+        withPhotos = false;
+        break;
+      }
       final result = await ocr.recognizeTextFromUri(
         file.contentUri,
-        isPdf: isPdf(file),
+        isPdf: !isPhoto,
       );
       if (_disposed) break;
       if (result.success) {
         engineFailures = 0;
+        // A pessoa pode ter indicado a data enquanto o ficheiro era lido.
         if (_needsReading(repository.receiptFor(file.id))) {
           final match = matchReceiptText(result.text);
-          await repository.saveReceipt(_record(file, match));
+          await repository.saveReceipt(_record(file, match), persist: false);
           if (match != null) found++;
         }
       } else {
         _unread.add(file.id);
         if (!result.isFileUnreadable &&
             ++engineFailures >= _maxEngineFailures) {
+          // A culpa é do leitor: estes ficheiros continuam por ler.
           _unread.clear();
+          _interruptPhotos();
           await publish();
-          state = state.copyWith(phase: ReceiptScanPhase.error, unread: 0);
+          state = state.copyWith(
+            phase: ReceiptScanPhase.error,
+            unread: 0,
+            photosLeft: photos
+                .where((file) => _needsReading(repository.receiptFor(file.id)))
+                .length,
+            isReadingPhotos: false,
+          );
           return;
         }
       }
       state = state.copyWith(
         done: state.done + 1,
         unread: _unread.length,
-        photosLeft: pendingPhotos.length,
+        photosLeft: state.photosLeft - (isPhoto ? 1 : 0),
       );
       if ((index + 1) % _batchSize == 0) await publish();
     }
     await publish();
-
-    // Depois dos PDF, lê as fotos se a pessoa pediu.
-    if (_readPhotosRequested && pendingPhotos.isNotEmpty && !_disposed) {
-      _readPhotosRequested = false;
-      state = state.copyWith(
-        phase: ReceiptScanPhase.running,
-        isReadingPhotos: true,
-      );
-      final photoQueue = sortIndexedFiles(pendingPhotos);
-      var photoEngineFailures = 0;
-      for (final (index, file) in photoQueue.indexed) {
-        if (!_canRun) {
-          await publish();
-          if (!_disposed) state = state.copyWith(phase: ReceiptScanPhase.paused);
-          return;
-        }
-        if (_stopPhotos) {
-          _stopPhotos = false;
-          await publish();
-          if (!_disposed) {
-            state = state.copyWith(
-              phase: ReceiptScanPhase.done,
-              isReadingPhotos: false,
-            );
-          }
-          return;
-        }
-        final result = await ocr.recognizeTextFromUri(
-          file.contentUri,
-          isPdf: false,
-        );
-        if (_disposed) break;
-        if (result.success) {
-          photoEngineFailures = 0;
-          if (_needsReading(repository.receiptFor(file.id))) {
-            final match = matchReceiptText(result.text);
-            await repository.saveReceipt(_record(file, match));
-            if (match != null) found++;
-          }
-        } else {
-          _unread.add(file.id);
-          if (!result.isFileUnreadable &&
-              ++photoEngineFailures >= _maxEngineFailures) {
-            _unread.clear();
-            await publish();
-            state = state.copyWith(phase: ReceiptScanPhase.error, unread: 0);
-            return;
-          }
-        }
-        state = state.copyWith(
-          done: state.done + 1,
-          unread: _unread.length,
-          photosLeft: photoQueue.length - index - 1,
-        );
-        if ((index + 1) % _batchSize == 0) await publish();
-      }
-      await publish();
-    }
-
-    if (!_disposed && state.phase != ReceiptScanPhase.error) {
-      state = state.copyWith(
-        phase: ReceiptScanPhase.done,
-        isReadingPhotos: false,
-      );
-    }
+    if (_disposed) return;
+    // Um pedido feito durante os PDF, ou depois de parar, fica para a passagem
+    // seguinte.
+    if (withPhotos) _photosRequested = false;
+    state = state.copyWith(
+      phase: ReceiptScanPhase.done,
+      isReadingPhotos: _photosRequested,
+    );
   }
 
   bool _needsReading(ReceiptRecord? record) =>

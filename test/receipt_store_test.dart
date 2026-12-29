@@ -22,9 +22,7 @@ void main() {
     test('load() retorna null quando o ficheiro não existe', () async {
       final directory = await Directory.systemTemp.createTemp('receipt_store_');
       try {
-        final store = ReceiptStore(
-          File('${directory.path}/nao_existe.jsonl'),
-        );
+        final store = ReceiptStore(File('${directory.path}/nao_existe.jsonl'));
         expect(await store.load(), isNull);
       } finally {
         await directory.delete(recursive: true);
@@ -52,22 +50,45 @@ ${jsonEncode(_record('a', updatedAt: 200, corrected: true).toJson())}
       }
     });
 
-    test('load() ignora linhas vazias e incompletas sem perder as outras', () async {
-      final directory = await Directory.systemTemp.createTemp('receipt_store_');
-      try {
-        final file = File('${directory.path}/receipts.jsonl');
-        await file.writeAsString('''
+    test(
+      'load() ignora linhas vazias e incompletas sem perder as outras',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'receipt_store_',
+        );
+        try {
+          final file = File('${directory.path}/receipts.jsonl');
+          await file.writeAsString('''
 ${jsonEncode(_record('a', updatedAt: 100).toJson())}
 
 linha partida {
 ${jsonEncode(_record('b', updatedAt: 200).toJson())}
 ''');
+          final store = ReceiptStore(file);
+          final loaded = await store.load();
+          expect(loaded, isNotNull);
+          expect(loaded!, hasLength(2));
+          expect(loaded.containsKey('a'), isTrue);
+          expect(loaded.containsKey('b'), isTrue);
+        } finally {
+          await directory.delete(recursive: true);
+        }
+      },
+    );
+
+    test('load() lê os outros quando um acento ficou cortado', () async {
+      final directory = await Directory.systemTemp.createTemp('receipt_store_');
+      try {
+        final file = File('${directory.path}/receipts.jsonl');
+        await file.writeAsBytes([
+          ...utf8.encode(
+            '${jsonEncode(_record('a').toJson())}\n{"fileId":"recibo_',
+          ),
+          utf8.encode('ç').first,
+        ]);
         final store = ReceiptStore(file);
-        final loaded = await store.load();
-        expect(loaded, isNotNull);
-        expect(loaded!, hasLength(2));
-        expect(loaded!.containsKey('a'), isTrue);
-        expect(loaded!.containsKey('b'), isTrue);
+        await store.append([_record('b')]);
+        expect((await store.load())?.keys, ['a', 'b']);
       } finally {
         await directory.delete(recursive: true);
       }
@@ -83,8 +104,8 @@ ${jsonEncode(_record('b', updatedAt: 200).toJson())}
         final loaded = await store.load();
         expect(loaded, isNotNull);
         expect(loaded!, hasLength(2));
-        expect(loaded!['a']?.fileId, 'a');
-        expect(loaded!['b']?.fileId, 'b');
+        expect(loaded['a']?.fileId, 'a');
+        expect(loaded['b']?.fileId, 'b');
       } finally {
         await directory.delete(recursive: true);
       }
@@ -120,7 +141,7 @@ ${jsonEncode(_record('b', updatedAt: 200).toJson())}
         expect(loaded, isNotNull);
         // A linha cortada é ignorada; o registo novo é lido.
         expect(loaded!, hasLength(1));
-        expect(loaded!.containsKey('a'), isTrue);
+        expect(loaded.containsKey('a'), isTrue);
       } finally {
         await directory.delete(recursive: true);
       }
@@ -138,10 +159,13 @@ ${jsonEncode(_record('b', updatedAt: 200).toJson())}
         final loaded = await store.load();
         expect(loaded, isNotNull);
         expect(loaded!, hasLength(1));
-        expect(loaded!.containsKey('velho'), isFalse);
-        expect(loaded!.containsKey('novo'), isTrue);
+        expect(loaded.containsKey('velho'), isFalse);
+        expect(loaded.containsKey('novo'), isTrue);
         // O ficheiro temporário não fica para trás.
-        expect(await File('${directory.path}/receipts.jsonl.tmp').exists(), isFalse);
+        expect(
+          await File('${directory.path}/receipts.jsonl.tmp').exists(),
+          isFalse,
+        );
       } finally {
         await directory.delete(recursive: true);
       }

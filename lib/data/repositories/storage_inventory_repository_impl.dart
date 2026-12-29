@@ -18,8 +18,7 @@ import 'package:livre/domain/repositories/storage_inventory_repository.dart';
 /// versão publicada quando termina com sucesso ([publishScan]). Cancelar,
 /// falhar ou fechar a app a meio conserva a análise anterior.
 ///
-/// Os comprovativos já não são gravados em `inventory.json`. Têm o seu próprio
-/// ficheiro (`receipts.jsonl`) gerido por [ReceiptStore].
+/// Os comprovativos têm ficheiro próprio, gerido por [ReceiptStore].
 class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   /// Instância partilhada pela app durante a sessão.
   static final StorageInventoryRepositoryImpl shared =
@@ -42,8 +41,15 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
   Future<void> _writeFuture = Future.value();
   Timer? _persistTimer;
   File? _indexFile;
-  File? _receiptsFile;
   ReceiptStore? _receiptStore;
+  bool _receiptsUnreadable = false;
+  Future<void> _receiptWrite = Future.value();
+
+  /// Enquanto for falso, `inventory.json` conserva os comprovativos antigos.
+  bool _receiptsMigrated = false;
+
+  /// Há registos apagados que ainda estão no ficheiro.
+  bool _receiptsNeedRewrite = false;
   final Directory? _storageDirectoryOverride;
 
   StorageInventoryRepositoryImpl({Directory? storageDirectory})
@@ -58,15 +64,21 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
       _indexFile = File(
         '${directory.path}${Platform.pathSeparator}inventory.json',
       );
-      _receiptsFile = File(
-        '${directory.path}${Platform.pathSeparator}receipts.jsonl',
+      _receiptStore = ReceiptStore(
+        File('${directory.path}${Platform.pathSeparator}receipts.jsonl'),
       );
-      _receiptStore = ReceiptStore(_receiptsFile!);
+    } on MissingPluginException {
+      // Permite abrir o dashboard em testes sem plugin de sistema de ficheiros.
+      return;
+    }
+    final legacy = <ReceiptRecord>[];
+    await _loadInventory(legacy);
+    await _loadReceipts(legacy);
+  }
 
-      if (!await _indexFile!.exists()) {
-        // Não há inventário: não há nada para migrar nem carregar.
-        return;
-      }
+  Future<void> _loadInventory(List<ReceiptRecord> legacy) async {
+    try {
+      if (!await _indexFile!.exists()) return;
       final decoded =
           jsonDecode(await _indexFile!.readAsString()) as Map<String, dynamic>;
 
@@ -109,36 +121,40 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
         _published[file.id] = file;
       }
 
-      // Migração: receitas antigas vindas do inventário passam para o ficheiro
-      // próprio. Só acontece se receipts.jsonl ainda não existir.
-      final legacyReceipts = <String, ReceiptRecord>{};
       for (final raw in (decoded['receipts'] as List? ?? const [])) {
         final record = ReceiptRecord.fromJson(raw as Map<String, dynamic>);
-        if (record.fileId.isNotEmpty) legacyReceipts[record.fileId] = record;
+        if (record.fileId.isNotEmpty) legacy.add(record);
       }
-
-      if (!(await _receiptsFile!.exists()) && legacyReceipts.isNotEmpty) {
-        // Escreve num temporário e substitui; só depois remove do inventário.
-        await _receiptStore!.rewrite(legacyReceipts.values);
-        _receipts.addAll(legacyReceipts);
-        final updated = Map<String, dynamic>.from(decoded);
-        updated.remove('receipts');
-        final temporary = File('${_indexFile!.path}.tmp');
-        await temporary.writeAsString(jsonEncode(updated), flush: true);
-        await temporary.rename(_indexFile!.path);
-      } else {
-        // Carrega as receitas do ficheiro próprio.
-        final loaded = await _receiptStore!.load();
-        if (loaded != null) _receipts.addAll(loaded);
-      }
-    } on MissingPluginException {
-      // Permite abrir o dashboard em testes sem plugin de sistema de ficheiros.
-      _indexFile = null;
-      _receiptsFile = null;
-      _receiptStore = null;
     } catch (_) {
       // Uma base antiga/corrompida não bloqueia a abertura da app. A versão
       // anterior, se existir, continua intacta no ficheiro.
+    }
+  }
+
+  Future<void> _loadReceipts(List<ReceiptRecord> legacy) async {
+    try {
+      final stored = await _receiptStore!.load();
+      if (stored != null) {
+        _receipts.addAll(stored);
+        _receiptsMigrated = true;
+        return;
+      }
+    } on FileSystemException {
+      // Existe mas não se consegue ler: não escrever por cima.
+      _receiptsUnreadable = true;
+      return;
+    }
+    for (final record in legacy) {
+      _receipts[record.fileId] = record;
+    }
+    if (legacy.isEmpty) {
+      _receiptsMigrated = true;
+      return;
+    }
+    try {
+      await _writeReceipts();
+    } on FileSystemException {
+      // Continuam no inventário; a próxima gravação volta a tentar.
     }
   }
 
@@ -194,8 +210,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     };
   }
 
-  static DateTime? _date(dynamic milliseconds) =>
-      milliseconds is num
+  static DateTime? _date(dynamic milliseconds) => milliseconds is num
       ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt())
       : null;
 
@@ -245,6 +260,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
           )
           .toList(),
       'files': _published.values.map(_fileToJson).toList(),
+      if (!_receiptsMigrated && _receipts.isNotEmpty)
+        'receipts': _receipts.values.map((r) => r.toJson()).toList(),
     };
     final temporary = File('${file.path}.tmp');
     await temporary.writeAsString(jsonEncode(payload), flush: true);
@@ -340,7 +357,8 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
 
   bool get isStaging => _staging;
 
-  bool get hasPublishedSnapshot => _publishedAt != null || _published.isNotEmpty;
+  bool get hasPublishedSnapshot =>
+      _publishedAt != null || _published.isNotEmpty;
 
   int get fileCount => _published.values.where(_sourceAuthorized).length;
 
@@ -506,31 +524,71 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     _schedulePersist();
   }
 
-  /// Acrescenta os registos pendentes ao ficheiro próprio (`receipts.jsonl`).
-  /// Um registo só deixa de estar pendente depois de escrito.
+  /// Acrescenta os registos por gravar a `receipts.jsonl`.
   Future<void> flushReceipts() async {
     await _ensureLoaded();
-    if (_receiptStore == null || _pendingReceipts.isEmpty) return;
-    final paraGravar = _pendingReceipts
-        .map((id) => _receipts[id])
-        .nonNulls
-        .toList();
-    await _receiptStore!.append(paraGravar);
-    _pendingReceipts.clear();
+    await _writeReceipts();
+  }
+
+  /// Uma gravação de cada vez. Um registo só deixa de estar por gravar depois
+  /// de escrito, e só se não mudou entretanto.
+  Future<void> _writeReceipts() {
+    final write = _receiptWrite.then((_) async {
+      final store = _receiptStore;
+      if (store == null) return;
+      if (_receiptsUnreadable) {
+        throw const FileSystemException('Registo de comprovativos ilegível');
+      }
+      final rewrites = _receiptsNeedRewrite || !_receiptsMigrated;
+      final batch = rewrites
+          ? _receipts.values.toList()
+          : _pendingReceipts.map((id) => _receipts[id]).nonNulls.toList();
+      if (rewrites) {
+        _receiptsNeedRewrite = false;
+        try {
+          await store.rewrite(batch);
+        } catch (_) {
+          _receiptsNeedRewrite = true;
+          rethrow;
+        }
+        _receiptsMigrated = true;
+      } else if (batch.isNotEmpty) {
+        await store.append(batch);
+      }
+      for (final record in batch) {
+        if (identical(_receipts[record.fileId], record)) {
+          _pendingReceipts.remove(record.fileId);
+        }
+      }
+    });
+    _receiptWrite = write.catchError((_) {});
+    return write;
+  }
+
+  /// Guarda já; se o disco falhar, segue com a próxima gravação.
+  Future<void> _saveNow() async {
+    try {
+      await _writeReceipts();
+    } on FileSystemException {
+      // O registo continua em memória e por gravar.
+    }
   }
 
   Future<void> removeFiles(Iterable<String> ids) async {
     await _ensureLoaded();
+    var hadReceipt = false;
     for (final id in ids) {
       _published.remove(id);
       _staged.remove(id);
-      _receipts.remove(id);
+      // Outro ficheiro pode vir a ocupar o mesmo caminho.
+      hadReceipt = _receipts.remove(id) != null || hadReceipt;
       _pendingReceipts.remove(id);
     }
-    await flush();
-    // Reescreve o ficheiro próprio sem os registos apagados.
-    if (_receiptStore != null) {
-      await _receiptStore!.rewrite(_receipts.values);
+    if (hadReceipt) _receiptsNeedRewrite = true;
+    try {
+      if (hadReceipt) await _writeReceipts();
+    } finally {
+      await flush();
     }
   }
 
@@ -545,17 +603,17 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
     return record?.paymentDate;
   }
 
-  /// Guarda o registo em memória e o marca como pendente de escrita.
-  /// Nunca escreve `inventory.json`.
-  Future<void> saveReceipt(ReceiptRecord record) async {
+  /// Com `persist: false`, quem grava muitos chama [flushReceipts] no fim.
+  Future<void> saveReceipt(ReceiptRecord record, {bool persist = true}) async {
     await _ensureLoaded();
     if (record.fileId.isEmpty) return;
     _receipts[record.fileId] = record;
     _pendingReceipts.add(record.fileId);
+    if (persist) await _saveNow();
   }
 
   /// Guarda a data de pagamento indicada pela pessoa, sem tocar no documento.
-  /// Quem a indica confirma que é um comprovativo. Marca como pendente.
+  /// Quem a indica confirma que é um comprovativo.
   Future<void> setPaymentDate(String fileId, DateTime date) async {
     await _ensureLoaded();
     final current = _receipts[fileId];
@@ -577,6 +635,7 @@ class StorageInventoryRepositoryImpl extends StorageInventoryRepository {
             updatedAt: DateTime.now(),
           );
     _pendingReceipts.add(fileId);
+    await _saveNow();
   }
 
   // ----- Identidade e autorização -----

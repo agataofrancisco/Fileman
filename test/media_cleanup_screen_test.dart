@@ -496,10 +496,7 @@ void main() {
     expect(find.text('Ainda há comprovativos por reconhecer'), findsOneWidget);
     await tap(tester, 'Comprovativos');
     expect(find.text('A reconhecer comprovativos: 120 de 640'), findsOneWidget);
-    expect(
-      find.text('Continua enquanto a app estiver aberta'),
-      findsOneWidget,
-    );
+    expect(find.text('Continua enquanto a app estiver aberta'), findsOneWidget);
     expect(find.text('12 ficheiros não foram lidos'), findsOneWidget);
     expect(
       find.text('Ainda não encontrei comprovativos do WhatsApp'),
@@ -619,7 +616,10 @@ void main() {
         total: 44000,
       ),
     );
-    expect(find.text('A reconhecer comprovativos: 120 de 44000'), findsOneWidget);
+    expect(
+      find.text('A reconhecer comprovativos: 120 de 44000'),
+      findsOneWidget,
+    );
     expect(find.text('Parar'), findsOneWidget);
   });
 
@@ -635,5 +635,32 @@ void main() {
     );
     await tap(tester, 'Parar');
     expect(_FakeReceiptScan.stopPhotosCalls, 1);
+  });
+
+  testWidgets('fora de Comprovativos não fala das fotos por ler', (
+    tester,
+  ) async {
+    await pump(tester, scan: const ReceiptScanState(photosLeft: 44000));
+    expect(find.textContaining('por ler'), findsNothing);
+    await tap(tester, 'Comprovativos');
+    expect(find.text('Procurar nas fotos'), findsOneWidget);
+  });
+
+  testWidgets('uma só foto por ler, a 200%', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(
+      tester,
+      scope: CleanupScope.allReceipts,
+      scan: const ReceiptScanState(photosLeft: 1),
+      textScale: 2,
+      height: 1400,
+    );
+    expect(
+      find.text('1 foto por ler. Pode demorar e gastar bateria.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
   });
 }
